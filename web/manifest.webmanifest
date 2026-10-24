@@ -1,6 +1,6 @@
 {
-  "name": "Shift Watch",
-  "short_name": "Shift Watch",
+  "name": "VolunTrack",
+  "short_name": "VolunTrack",
   "description": "Alerts when new volunteer opportunities open on MyImpactPage.",
   "start_url": "./",
   "scope": "./",

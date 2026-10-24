@@ -7,6 +7,58 @@ const $ = (id) => document.getElementById(id);
 let opportunities = [];
 let layout = "cards";
 
+// ---------- themes ----------
+const THEMES = [
+  { id: "ember", name: "Ember", c: "#ef9a4a" },
+  { id: "tide", name: "Tide", c: "#3fc2a6" },
+  { id: "indigo", name: "Indigo", c: "#7c82ff" },
+  { id: "grape", name: "Grape", c: "#c472e8" },
+  { id: "paper", name: "Paper", c: "#c76a2a" },
+];
+const THEME_KEY = "shiftwatch.theme";
+function currentTheme() {
+  try { return localStorage.getItem(THEME_KEY) || "ember"; } catch { return "ember"; }
+}
+function applyTheme(id) {
+  document.documentElement.setAttribute("data-theme", id);
+  try { localStorage.setItem(THEME_KEY, id); } catch {}
+  const bar = THEMES.find((t) => t.id === id);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta && bar) meta.setAttribute("content", id === "paper" ? "#f4f1e9" : "#0e0b09");
+  renderSwatches();
+}
+function renderSwatches() {
+  const active = currentTheme();
+  for (const hostId of ["theme-swatches", "theme-pop-swatches"]) {
+    const host = $(hostId);
+    if (!host) continue;
+    host.innerHTML = "";
+    for (const t of THEMES) {
+      const cell = document.createElement("div");
+      cell.className = "theme-cell";
+      const b = document.createElement("button");
+      b.className = "swatch" + (t.id === active ? " active" : "");
+      b.style.background = t.c;
+      b.title = t.name;
+      b.addEventListener("click", () => applyTheme(t.id));
+      cell.appendChild(b);
+      const n = document.createElement("div");
+      n.className = "swatch-name"; n.textContent = t.name;
+      cell.appendChild(n);
+      host.appendChild(cell);
+    }
+  }
+}
+applyTheme(currentTheme());
+
+// theme popover toggle
+document.addEventListener("click", (e) => {
+  const pop = $("theme-pop");
+  if (!pop) return;
+  if (e.target && e.target.id === "theme-btn") { pop.classList.toggle("hidden"); e.stopPropagation(); return; }
+  if (!pop.contains(e.target)) pop.classList.add("hidden");
+});
+
 async function api(path, opts = {}) {
   const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -24,14 +76,15 @@ function setToken(t) {
 const VIEWS = ["home", "available", "booked", "hours", "settings"];
 function go(view) {
   VIEWS.forEach((v) => $(v).classList.toggle("hidden", v !== view));
-  document.querySelectorAll(".pill").forEach((p) => p.classList.toggle("active", p.dataset.view === view));
+  document.querySelectorAll(".tab").forEach((p) => p.classList.toggle("active", p.dataset.view === view));
+  window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
   if (view === "home") loadHome();
   if (view === "available") loadAvailable();
   if (view === "booked") loadBooked();
   if (view === "hours") loadHours();
   if (view === "settings") loadSettings();
 }
-document.querySelectorAll(".pill").forEach((p) => p.addEventListener("click", () => go(p.dataset.view)));
+document.querySelectorAll(".tab").forEach((p) => p.addEventListener("click", () => go(p.dataset.view)));
 document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
 $("avatar").addEventListener("click", () => go("settings"));
 
@@ -78,16 +131,46 @@ async function loadHome() {
     api("/api/me"), api("/api/opportunities"), api("/api/schedule"), api("/api/hours"), api("/api/alerts"),
   ]);
   if (me.status === 401) return logout();
+  const opps = opp.body.items || [];
+  const booked = sched.body.items || [];
   $("hello-name").textContent = me.body.username || "there";
-  $("s-available").textContent = (opp.body.items || []).length;
-  $("s-booked").textContent = (sched.body.items || []).length;
-  $("s-hours").textContent = sumHours((hrs.body.approved || []));
+  $("s-available").textContent = opps.length;
+  $("s-booked").textContent = booked.length;
+  $("s-hours").textContent = sumHours(hrs.body.approved || []);
+
+  renderHero(booked, opps);
 
   const list = alerts.body.items || [];
   const box = $("home-alerts");
   box.innerHTML = "";
   $("home-alerts-empty").classList.toggle("hidden", list.length > 0);
   for (const a of list.slice(0, 8)) box.appendChild(alertEl(a));
+}
+
+// The hero shows the most useful next thing: your next booked shift, else the
+// newest opening, else an all-clear.
+function renderHero(booked, opps) {
+  const hero = $("hero");
+  const tag = $("hero-tag"), title = $("hero-title"), sub = $("hero-sub");
+  if (booked.length) {
+    const b = booked[0];
+    tag.textContent = "Next up";
+    title.textContent = b.activity;
+    const when = b.date === "Flexible Schedule" ? "Flexible schedule" : [b.date, timeRange(b)].filter(Boolean).join(" · ");
+    sub.textContent = [b.org, when].filter(Boolean).join(" — ");
+    hero.href = "#"; hero.onclick = (e) => { e.preventDefault(); go("booked"); };
+  } else if (opps.length) {
+    const newest = opps.find(isRecent) || opps[0];
+    tag.textContent = isRecent(newest) ? "New opening" : "Open now";
+    title.textContent = newest.name;
+    sub.textContent = [newest.org, shiftLabel(newest)].filter(Boolean).join(" — ") || "Tap to sign up";
+    hero.href = newest.url; hero.target = "_blank"; hero.onclick = null;
+  } else {
+    tag.textContent = "All clear";
+    title.textContent = "Nothing open right now";
+    sub.textContent = "You'll get a ping here the moment a spot opens.";
+    hero.href = "#"; hero.onclick = (e) => e.preventDefault();
+  }
 }
 
 function alertEl(a) {
@@ -117,6 +200,9 @@ document.querySelectorAll(".seg button").forEach((b) =>
 );
 const shiftLabel = (o) => (o.shifts == null ? "" : o.shifts === 1 ? "1 shift" : `${o.shifts} shifts`);
 const isRecent = (o) => o.firstSeenAt && Date.now() - new Date(o.firstSeenAt).getTime() < 24 * 3600 * 1000;
+const isFlexible = (o) => /self-managed|flexible/i.test(o.name || "");
+// Label shown on an opportunity: New > Flexible > shift count.
+const oppBadge = (o) => (isRecent(o) ? "New" : isFlexible(o) ? "Flexible" : shiftLabel(o) || "Open");
 
 function renderAvailable() {
   const q = $("filter").value.trim().toLowerCase();
@@ -135,7 +221,7 @@ function renderAvailable() {
       a.querySelector(".oc-meta").textContent = [o.org, o.category].filter(Boolean).join(" · ");
       const t = document.createElement("span");
       t.className = "tag" + (isRecent(o) ? " new" : "");
-      t.textContent = isRecent(o) ? "New" : shiftLabel(o) || "Open";
+      t.textContent = oppBadge(o);
       a.appendChild(t);
       grid.appendChild(a);
     }
@@ -162,7 +248,7 @@ function oppRow(o) {
   a.innerHTML = `<div class="r-main"><div class="r-name"></div><div class="r-sub"></div></div><div class="r-right"></div><span class="chev">›</span>`;
   a.querySelector(".r-name").textContent = o.name;
   a.querySelector(".r-sub").textContent = [o.org, o.category].filter(Boolean).join(" · ");
-  a.querySelector(".r-right").textContent = isRecent(o) ? "New" : shiftLabel(o);
+  a.querySelector(".r-right").textContent = oppBadge(o);
   return a;
 }
 
@@ -193,21 +279,65 @@ const timeRange = (s) => [s.start, s.end].filter(Boolean).join("–");
 $("reload-booked").addEventListener("click", loadBooked);
 
 // ---------- hours ----------
+let allHours = [];
+let goal = null;
+
 async function loadHours() {
+  const body = $("hours-body");
+  body.innerHTML = `<p class="muted">Loading…</p>`;
+  const [hrs, g] = await Promise.all([api("/api/hours"), api("/api/goal")]);
+  if (hrs.status === 401) return logout();
+  allHours = hrs.body.items || [];
+  goal = g.body.goal || null;
+  renderGoal();
+  renderHours();
+}
+$("reload-hours").addEventListener("click", loadHours);
+
+// range selector
+$("range-preset").addEventListener("change", () => {
+  $("range-custom").classList.toggle("hidden", $("range-preset").value !== "custom");
+  renderHours();
+});
+$("range-from").addEventListener("change", renderHours);
+$("range-to").addEventListener("change", renderHours);
+
+// Current [from, to] Date window, or null bounds for "all".
+function activeRange() {
+  const v = $("range-preset").value;
+  const now = new Date();
+  if (v === "all") return { from: null, to: null };
+  if (v === "30") return { from: new Date(Date.now() - 30 * 864e5), to: null };
+  if (v === "month") return { from: new Date(now.getFullYear(), now.getMonth(), 1), to: null };
+  if (v === "year") return { from: new Date(now.getFullYear(), 0, 1), to: null };
+  return { from: parseDate($("range-from").value), to: parseDate($("range-to").value) };
+}
+
+function inRange(h, range) {
+  if (!range.from && !range.to) return true;
+  const d = parseDate(h.dateVolunteered);
+  if (!d) return false;
+  if (range.from && d < startOfDay(range.from)) return false;
+  if (range.to && d > endOfDay(range.to)) return false;
+  return true;
+}
+
+function renderHours() {
+  const range = activeRange();
+  const items = allHours.filter((h) => inRange(h, range));
+  const approved = items.filter((h) => (h.status || "").toLowerCase() === "approved");
   const body = $("hours-body"), sum = $("hours-summary");
-  body.innerHTML = `<p class="muted">Loading…</p>`; sum.classList.add("hidden");
-  const { status, body: data } = await api("/api/hours");
-  if (status === 401) return logout();
-  const items = data.items || [];
-  const approved = data.approved || [];
   body.innerHTML = "";
-  if (!items.length) { body.innerHTML = `<p class="muted empty-pad">No hours logged yet.</p>`; return; }
+
+  if (!allHours.length) { sum.classList.add("hidden"); body.innerHTML = `<p class="muted empty-pad">No hours logged yet.</p>`; return; }
 
   sum.classList.remove("hidden");
   sum.innerHTML = `
-    <div><span class="hs-num">${sumHours(approved)}</span><span class="hs-label">approved hours</span></div>
+    <div><span class="hs-num">${sumHours(approved)}</span><span class="hs-label">approved hrs</span></div>
     <div><span class="hs-num">${items.length - approved.length}</span><span class="hs-label">pending</span></div>
     <div><span class="hs-num">${items.length}</span><span class="hs-label">entries</span></div>`;
+
+  if (!items.length) { body.innerHTML = `<p class="muted empty-pad">No hours in this range.</p>`; return; }
 
   const rows = document.createElement("div"); rows.className = "rows";
   for (const h of items) {
@@ -224,9 +354,55 @@ async function loadHours() {
   }
   body.appendChild(rows);
 }
-$("reload-hours").addEventListener("click", loadHours);
 
-// sum "H:MM" strings into a rounded total like "12.5"
+// ---------- goal ----------
+function renderGoal() {
+  const view = $("goal-view"), form = $("goal-form");
+  form.classList.add("hidden"); view.classList.remove("hidden");
+  if (!goal) {
+    view.innerHTML = `<p class="goal-empty">No goal yet. Set a target like "20 hours by December" and track your progress.</p>`;
+    $("goal-edit").textContent = "Set goal";
+    return;
+  }
+  $("goal-edit").textContent = "Edit";
+  const range = { from: parseDate(goal.fromDate), to: parseDate(goal.toDate) };
+  const done = Number(sumHours(allHours.filter((h) => (h.status || "").toLowerCase() === "approved" && inRange(h, range))));
+  const pct = Math.min(100, Math.round((done / goal.targetHours) * 100));
+  const rangeLabel = goal.fromDate || goal.toDate
+    ? `${fmtDate(goal.fromDate) || "any"} → ${fmtDate(goal.toDate) || "any"}`
+    : "any time";
+  view.innerHTML = `
+    <div class="goal-done">
+      <span class="g-num"><b>${done}</b> / ${goal.targetHours} hrs</span>
+      <span class="g-range">${rangeLabel}</span>
+    </div>
+    <div class="progress"><i style="width:${pct}%"></i></div>
+    <div class="goal-foot">${pct}% there${pct >= 100 ? " — goal reached! 🎉" : `, ${(goal.targetHours - done).toFixed(1)} to go`}</div>`;
+}
+
+$("goal-edit").addEventListener("click", () => {
+  $("goal-view").classList.add("hidden");
+  $("goal-form").classList.remove("hidden");
+  $("goal-clear").classList.toggle("hidden", !goal);
+  $("goal-target").value = goal ? goal.targetHours : "";
+  $("goal-from").value = goal?.fromDate || "";
+  $("goal-to").value = goal?.toDate || "";
+});
+$("goal-cancel").addEventListener("click", renderGoal);
+$("goal-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const targetHours = Number($("goal-target").value);
+  if (!(targetHours > 0)) return;
+  await api("/api/goal", { method: "PUT", body: JSON.stringify({ targetHours, fromDate: $("goal-from").value || null, toDate: $("goal-to").value || null }) });
+  goal = { targetHours, fromDate: $("goal-from").value || null, toDate: $("goal-to").value || null };
+  renderGoal();
+});
+$("goal-clear").addEventListener("click", async () => {
+  await api("/api/goal", { method: "DELETE" });
+  goal = null; renderGoal();
+});
+
+// sum "H:MM" (or decimal) hours into a rounded total like "12.5"
 function sumHours(list) {
   let mins = 0;
   for (const h of list) {
@@ -236,6 +412,22 @@ function sumHours(list) {
   }
   const hrs = mins / 60;
   return Number.isInteger(hrs) ? String(hrs) : hrs.toFixed(1);
+}
+
+// date helpers: MyImpactPage uses M/D/YYYY; goal inputs use YYYY-MM-DD
+function parseDate(s) {
+  if (!s) return null;
+  let m = String(s).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (m) return new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2]));
+  m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return null;
+}
+const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0);
+const endOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59);
+function fmtDate(s) {
+  const d = parseDate(s);
+  return d ? d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) : null;
 }
 
 // ---------- settings ----------

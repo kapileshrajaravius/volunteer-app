@@ -42,6 +42,15 @@ export function openDb(file = process.env.DB_FILE || "./data/app.db") {
       PRIMARY KEY (user_id, guid)
     );
 
+    -- An hours goal: a target number of hours within a date range.
+    CREATE TABLE IF NOT EXISTS goals (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      target_hours REAL NOT NULL,
+      from_date TEXT,                        -- YYYY-MM-DD, or null for "any time"
+      to_date TEXT,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
     CREATE TABLE IF NOT EXISTS push_subs (
       endpoint TEXT PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

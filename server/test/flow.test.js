@@ -169,6 +169,30 @@ test("delete account removes the saved login and all data", async () => {
   }
 });
 
+test("hours goal can be set, read, and deleted", async () => {
+  setAccount("gigi", "pw", [{ guid: "a", name: "Desk", shifts: 1, org: "Library", category: "Adult" }]);
+  const { db, server, base } = await makeServer();
+  try {
+    const c = await api(base, "/api/connect", { method: "POST", body: JSON.stringify({ username: "gigi", password: "pw" }) });
+    const auth = { Authorization: `Bearer ${c.body.token}` };
+
+    assert.equal((await api(base, "/api/goal", { headers: auth })).body.goal, null);
+
+    const bad = await api(base, "/api/goal", { method: "PUT", headers: auth, body: JSON.stringify({ targetHours: -4 }) });
+    assert.equal(bad.status, 400);
+
+    await api(base, "/api/goal", { method: "PUT", headers: auth, body: JSON.stringify({ targetHours: 20, fromDate: "2026-09-01", toDate: "2026-12-31" }) });
+    const g = (await api(base, "/api/goal", { headers: auth })).body.goal;
+    assert.equal(g.targetHours, 20);
+    assert.equal(g.fromDate, "2026-09-01");
+
+    await api(base, "/api/goal", { method: "DELETE", headers: auth });
+    assert.equal((await api(base, "/api/goal", { headers: auth })).body.goal, null);
+  } finally {
+    server.close();
+  }
+});
+
 test("a wrong password is rejected and nothing is stored", async () => {
   setAccount("kim", "right", [{ guid: "a", name: "Desk", shifts: 1, org: "Library", category: "Adult" }]);
   const { db, server, base } = await makeServer();

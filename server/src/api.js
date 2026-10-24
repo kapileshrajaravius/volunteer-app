@@ -164,6 +164,35 @@ export function createApi(db) {
     }
   });
 
+  // Hours goal: target hours within an optional date range. Progress is worked
+  // out on the client from the hours list, so this just stores the target.
+  app.get("/api/goal", auth, (req, res) => {
+    const g = db
+      .prepare("SELECT target_hours AS targetHours, from_date AS fromDate, to_date AS toDate FROM goals WHERE user_id = ?")
+      .get(req.user.id);
+    res.json({ ok: true, goal: g || null });
+  });
+
+  app.put("/api/goal", auth, (req, res) => {
+    const target = Number(req.body?.targetHours);
+    if (!Number.isFinite(target) || target <= 0 || target > 100000) {
+      return res.status(400).json({ ok: false, error: "Enter a target number of hours." });
+    }
+    const clean = (d) => (typeof d === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null);
+    db.prepare(
+      `INSERT INTO goals (user_id, target_hours, from_date, to_date, updated_at)
+       VALUES (?, ?, ?, ?, datetime('now'))
+       ON CONFLICT(user_id) DO UPDATE SET target_hours = excluded.target_hours,
+         from_date = excluded.from_date, to_date = excluded.to_date, updated_at = datetime('now')`,
+    ).run(req.user.id, target, clean(req.body?.fromDate), clean(req.body?.toDate));
+    res.json({ ok: true });
+  });
+
+  app.delete("/api/goal", auth, (req, res) => {
+    db.prepare("DELETE FROM goals WHERE user_id = ?").run(req.user.id);
+    res.json({ ok: true });
+  });
+
   app.get("/api/alerts", auth, (req, res) => {
     const rows = db
       .prepare("SELECT guid, title, body, created_at AS createdAt FROM alerts WHERE user_id = ? ORDER BY id DESC LIMIT 50")

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Shift Watch</title>
+  <title>VolunTrack</title>
   <meta name="theme-color" content="#0e0b09">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -16,8 +16,8 @@
 
   <!-- ===== Logged out ===== -->
   <section id="gate" class="gate">
-    <div class="gate-card">
-      <div class="logo"><span class="logo-mark">SW</span><span class="logo-word">Shift Watch</span></div>
+    <div class="gate-card glass">
+      <div class="logo"><span class="logo-mark">VT</span><span class="logo-word">VolunTrack</span></div>
       <h1>Catch the shift before it's gone.</h1>
       <p class="gate-sub">Connect your MyImpactPage once. Shift Watch keeps an eye on it and pings your phone the second a new opportunity opens, plus it keeps your booked shifts and approved hours in one place.</p>
       <form id="connect-form" autocomplete="off">
@@ -33,18 +33,17 @@
 
   <!-- ===== App ===== -->
   <div id="app" class="app hidden">
-    <header class="top">
+    <header class="top glass-bar">
       <div class="top-inner">
-        <div class="logo"><span class="logo-mark">SW</span><span class="logo-word">Shift Watch</span></div>
-        <nav class="pills" id="nav">
-          <button class="pill active" data-view="home">Home</button>
-          <button class="pill" data-view="available">Available</button>
-          <button class="pill" data-view="booked">Booked</button>
-          <button class="pill" data-view="hours">Hours</button>
-        </nav>
+        <div class="logo"><span class="logo-mark">VT</span><span class="logo-word">VolunTrack</span></div>
+        <button class="icon-btn" id="theme-btn" title="Theme" aria-label="Change theme">◐</button>
         <button class="avatar" id="avatar" title="Settings">··</button>
       </div>
     </header>
+    <div id="theme-pop" class="popover glass hidden">
+      <h4>Theme</h4>
+      <div class="themes" id="theme-pop-swatches"></div>
+    </div>
 
     <main class="main">
       <!-- Home -->
@@ -52,28 +51,22 @@
         <h1 class="hello">Hey, <span id="hello-name">there</span></h1>
         <p class="today" id="today"></p>
 
-        <div class="stats">
-          <button class="stat" data-go="available">
-            <span class="stat-label">Available now</span>
-            <span class="stat-num" id="s-available">—</span>
-            <span class="stat-foot">opportunities you can sign up for</span>
-          </button>
-          <button class="stat" data-go="booked">
-            <span class="stat-label">Booked</span>
-            <span class="stat-num" id="s-booked">—</span>
-            <span class="stat-foot">shifts coming up</span>
-          </button>
-          <button class="stat" data-go="hours">
-            <span class="stat-label">Approved hours</span>
-            <span class="stat-num" id="s-hours">—</span>
-            <span class="stat-foot">logged &amp; approved</span>
-          </button>
+        <a id="hero" class="hero glass" href="#" target="_blank" rel="noopener">
+          <span class="hero-tag" id="hero-tag">Next up</span>
+          <span class="hero-title" id="hero-title">Loading…</span>
+          <span class="hero-sub" id="hero-sub"></span>
+        </a>
+
+        <div class="stat-strip">
+          <button class="chip glass" data-go="available"><b id="s-available">—</b><span>available</span></button>
+          <button class="chip glass" data-go="booked"><b id="s-booked">—</b><span>booked</span></button>
+          <button class="chip glass" data-go="hours"><b id="s-hours">—</b><span>hours</span></button>
         </div>
 
-        <div class="panel">
+        <div class="panel glass">
           <div class="panel-head">
             <h2>Recent alerts</h2>
-            <button id="enable-push" class="mini">Turn on phone alerts</button>
+            <button id="enable-push" class="mini">Turn on alerts</button>
           </div>
           <p id="push-note" class="note hidden"></p>
           <div id="home-alerts" class="rows"></div>
@@ -83,13 +76,13 @@
 
       <!-- Available -->
       <section id="available" class="view hidden">
-        <div class="panel">
+        <div class="panel glass">
           <div class="panel-head">
-            <h2>Available opportunities</h2>
+            <h2>Available</h2>
             <div class="seg" role="group" aria-label="Layout">
               <button data-layout="cards" class="on">Cards</button>
               <button data-layout="list">List</button>
-              <button data-layout="area">By area</button>
+              <button data-layout="area">Area</button>
             </div>
           </div>
           <input id="filter" class="search" type="search" placeholder="Filter by name or area…">
@@ -99,16 +92,49 @@
 
       <!-- Booked -->
       <section id="booked" class="view hidden">
-        <div class="panel">
-          <div class="panel-head"><h2>Booked, not done yet</h2><button class="mini" id="reload-booked">Refresh</button></div>
+        <div class="panel glass">
+          <div class="panel-head"><h2>Booked, not done</h2><button class="mini" id="reload-booked">Refresh</button></div>
           <div id="booked-body"><p class="muted">Loading…</p></div>
         </div>
       </section>
 
       <!-- Hours -->
       <section id="hours" class="view hidden">
-        <div class="panel">
-          <div class="panel-head"><h2>Your hours</h2><button class="mini" id="reload-hours">Refresh</button></div>
+        <!-- Goal -->
+        <div class="panel glass" id="goal-panel">
+          <div class="panel-head"><h2>Hours goal</h2><button class="mini" id="goal-edit">Set goal</button></div>
+          <div id="goal-view"></div>
+          <form id="goal-form" class="goal-form hidden">
+            <div class="goal-fields">
+              <label>Target hours<input id="goal-target" type="number" min="1" step="0.5" inputmode="decimal" placeholder="20"></label>
+              <label>From<input id="goal-from" type="date"></label>
+              <label>To<input id="goal-to" type="date"></label>
+            </div>
+            <div class="btn-row">
+              <button type="submit" class="mini save">Save goal</button>
+              <button type="button" class="mini" id="goal-clear">Remove</button>
+              <button type="button" class="mini" id="goal-cancel">Cancel</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="panel glass">
+          <div class="panel-head">
+            <h2>Your hours</h2>
+            <button class="mini" id="reload-hours">Refresh</button>
+          </div>
+          <div class="range-row">
+            <select id="range-preset" class="range-select">
+              <option value="all">All time</option>
+              <option value="30">Last 30 days</option>
+              <option value="month">This month</option>
+              <option value="year">This year</option>
+              <option value="custom">Custom…</option>
+            </select>
+            <span id="range-custom" class="range-custom hidden">
+              <input id="range-from" type="date"><span class="dash">–</span><input id="range-to" type="date">
+            </span>
+          </div>
           <div id="hours-summary" class="hours-summary hidden"></div>
           <div id="hours-body"><p class="muted">Loading…</p></div>
         </div>
@@ -116,11 +142,15 @@
 
       <!-- Settings -->
       <section id="settings" class="view hidden">
-        <div class="panel">
+        <div class="panel glass">
           <div class="panel-head"><h2>Settings</h2></div>
           <p class="kv"><span>Signed in as</span><strong id="who">—</strong></p>
           <p class="kv"><span>Status</span><span id="status-line" class="muted"></span></p>
           <p class="kv"><span>Last checked</span><span id="last-check" class="muted"></span></p>
+          <div class="divider"></div>
+          <h3>Appearance</h3>
+          <p class="muted small">Pick a theme. It applies instantly and is remembered on this device.</p>
+          <div class="themes" id="theme-swatches"></div>
           <div class="divider"></div>
           <h3>Phone alerts</h3>
           <p class="muted small">On iPhone, add this page to your Home Screen first, then turn alerts on.</p>
@@ -135,6 +165,22 @@
         </div>
       </section>
     </main>
+
+    <!-- bottom tab bar -->
+    <nav class="tabbar glass-bar" id="tabbar">
+      <button class="tab active" data-view="home" aria-label="Home">
+        <svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg><span>Home</span>
+      </button>
+      <button class="tab" data-view="available" aria-label="Available">
+        <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Available</span>
+      </button>
+      <button class="tab" data-view="booked" aria-label="Booked">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg><span>Booked</span>
+      </button>
+      <button class="tab" data-view="hours" aria-label="Hours">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Hours</span>
+      </button>
+    </nav>
   </div>
 
   <script src="config.js"></script>

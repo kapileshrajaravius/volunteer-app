@@ -3,43 +3,48 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>How Shift Watch works &amp; privacy</title>
+  <title>How VolunTrack works &amp; privacy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;600;700&family=Hanken+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="topbar"><div class="wrap bar"><div class="brand">Shift&nbsp;Watch</div></div></header>
-  <main class="wrap" style="padding:24px 0 64px; max-width:640px;">
-    <h1>How it works, and what happens to your login</h1>
+  <div class="glow"></div>
+  <main class="main" style="max-width:640px;">
+    <div class="logo" style="margin-bottom:18px;"><span class="logo-mark">VT</span><span class="logo-word">VolunTrack</span></div>
+    <div class="panel glass">
+      <h1 style="margin-top:0;">How it works, and what happens to your login</h1>
+      <p class="muted">VolunTrack is a personal tool, not an official Better Impact or volunteer-organization product. It reads the same pages you already see when you log into MyImpactPage, just on a schedule, so it can tell you the moment something new is posted.</p>
 
-    <p>Shift Watch is a personal tool, not an official Better Impact or volunteer-organization product. It reads the same opportunity page you can already see when you log into MyImpactPage, just on a schedule, so it can tell you the moment something new is posted.</p>
+      <h3>Your login</h3>
+      <ul class="muted">
+        <li>Your MyImpactPage password is <strong>encrypted</strong> before it's stored (AES-256-GCM), and the key is kept separate from the database.</li>
+        <li>It's decrypted for a few seconds only to sign into <strong>your own</strong> account and read <strong>your own</strong> data. It's never used for anyone else, and no one else's login is ever used for you.</li>
+        <li>Your password is never shown back to you, never written into logs, and never put in a web address.</li>
+        <li>Everything runs over HTTPS.</li>
+      </ul>
 
-    <h2>Your login</h2>
-    <ul>
-      <li>When you connect, your MyImpactPage password is <strong>encrypted</strong> before it's stored (AES-256-GCM). The key that unlocks it is kept separate from the database.</li>
-      <li>It's decrypted for a few seconds, only to sign into <strong>your own</strong> account and read <strong>your own</strong> opportunity list. It's never used for anyone else, and no one else's login is ever used for you.</li>
-      <li>Your password is never shown back to you, never written into logs, and never put in a web address.</li>
-      <li>Everything runs over HTTPS.</li>
-    </ul>
+      <h3>What's stored</h3>
+      <ul class="muted">
+        <li>Your username and encrypted password.</li>
+        <li>The opportunities you can see, so new ones can be spotted.</li>
+        <li>Your hours goal, if you set one, and which devices get alerts.</li>
+      </ul>
 
-    <h2>What's stored</h2>
-    <ul>
-      <li>Your username and encrypted password.</li>
-      <li>The list of opportunities you can currently see, so new ones can be spotted.</li>
-      <li>Which devices you've turned on alerts for.</li>
-    </ul>
+      <h3>Honest limits</h3>
+      <ul class="muted">
+        <li>Not affiliated with or endorsed by Better Impact or your organization.</li>
+        <li>Because it signs in as you, it only sees what your account sees.</li>
+        <li>If you change your MyImpactPage password, alerts pause until you reconnect.</li>
+        <li>Booking always happens on the real MyImpactPage, VolunTrack never books for you.</li>
+      </ul>
 
-    <h2>Honest limits</h2>
-    <ul>
-      <li>This isn't affiliated with or endorsed by Better Impact or your volunteer organization.</li>
-      <li>Because it signs in as you, it only sees what your account sees.</li>
-      <li>If you change your MyImpactPage password, alerts pause until you reconnect.</li>
-      <li>You should be comfortable storing your login here. If you reuse that password elsewhere, consider changing it to something unique first.</li>
-    </ul>
+      <h3>Deleting your data</h3>
+      <p class="muted">Open <strong>Settings → Delete my account</strong>. That immediately removes your saved login and everything tied to it.</p>
 
-    <h2>Deleting your data</h2>
-    <p>Open <strong>Settings → Delete my account</strong>. That immediately removes your saved login and everything tied to it from the server.</p>
-
-    <p style="margin-top:24px;"><a href="index.html">← Back</a></p>
+      <p style="margin-top:22px;"><a href="index.html">← Back</a></p>
+    </div>
   </main>
 </body>
 </html>
