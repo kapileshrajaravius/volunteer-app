@@ -55,6 +55,12 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.pathname === "/Volunteer/Schedule/Opportunities") {
     const username = listByToken.get(token);
     if (!username) return resp(200, loginPage());
+    // The real page is a shell; rows come from the FilterOpportunities POST.
+    return resp(200, "<html><body>opportunity list shell</body></html>");
+  }
+  if (u.pathname === "/Volunteer/Schedule/FilterOpportunities") {
+    const username = listByToken.get(token);
+    if (!username) return resp(200, loginPage());
     return resp(200, listPage(accounts.get(username).items));
   }
   return resp(404, "not found");

@@ -22,6 +22,9 @@ import {
 export const ORIGIN = "https://app.betterimpact.com";
 const LOGIN_URL = `${ORIGIN}/Login/Login`;
 const LIST_URL = `${ORIGIN}/Volunteer/Schedule/Opportunities`;
+// The opportunity rows are NOT in the Opportunities page itself. The page loads
+// them by POSTing to this endpoint, so the server has to do the same.
+const FILTER_URL = `${ORIGIN}/Volunteer/Schedule/FilterOpportunities`;
 const SCHEDULE_URL = `${ORIGIN}/Volunteer/Schedule/Assignments`;
 const HOURS_URL = `${ORIGIN}/Volunteer/Hours`;
 
@@ -60,7 +63,7 @@ async function request(url, jar, init = {}, hops = 5) {
         ...options,
         redirect: "manual",
         signal: AbortSignal.timeout(TIMEOUT_MS),
-        headers: { "User-Agent": UA, Cookie: cookieHeader(jar), ...(options.headers || {}) },
+        headers: { "User-Agent": UA, "X-Requested-With": "XMLHttpRequest", Cookie: cookieHeader(jar), ...(options.headers || {}) },
       });
     } catch {
       throw new BIError("UNREACHABLE");
@@ -106,12 +109,27 @@ export async function signIn(username, password) {
   return jar;
 }
 
-// Reads the list with an existing session. Returns null if the session expired,
-// so the caller can sign in again.
+// Reads the opportunity list with an existing session. Returns null if the
+// session expired, so the caller can sign in again.
+//
+// The Opportunities page is just a shell; the rows come from a POST to
+// FilterOpportunities. We GET the page first to settle the session's org
+// context, then POST the filter with everything OFF so flexible / self-managed
+// activities (which have 0 scheduled shifts) are included too.
 export async function readList(jar) {
-  const page = await request(LIST_URL, jar, { headers: { Referer: `${ORIGIN}/Volunteer/Main` } });
+  await request(LIST_URL, jar, { headers: { Referer: `${ORIGIN}/Volunteer/Main` } });
+  const body = new URLSearchParams({
+    OrganizationId: "0",
+    SortOrder: "0",
+    GroupByCategory: "true",
+    HasSingleMembership: "False",
+  });
+  const page = await request(FILTER_URL, jar, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Referer: LIST_URL, Origin: ORIGIN },
+    body: body.toString(),
+  });
   if (isLoginPage(page.html)) return null;
-  if (!isOpportunityPage(page.html)) throw new BIError("NOT_LIST");
   return parseOpportunities(page.html);
 }
 
