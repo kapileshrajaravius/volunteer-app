@@ -4,5 +4,5 @@
 window.APP_CONFIG = {
   API_BASE: location.hostname === "localhost" || location.hostname === "127.0.0.1"
     ? "http://localhost:3000"
-    : "https://REPLACE-WITH-YOUR-SERVER", // e.g. https://volunteer-alerts.hackclub.app
+    : "https://shiftwatch.kapilesh-infobot.hackclub.app",
 };

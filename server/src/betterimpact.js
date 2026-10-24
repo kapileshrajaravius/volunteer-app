@@ -7,11 +7,23 @@
 // - Cookies stay in memory only. A saved cookie would be a second credential
 //   to protect, and logging in again costs one request.
 
-import { isLoginPage, isOpportunityPage, loginErrorText, parseOpportunities, verificationToken } from "./parse.js";
+import {
+  isHoursPage,
+  isLoginPage,
+  isOpportunityPage,
+  isSchedulePage,
+  loginErrorText,
+  parseHours,
+  parseOpportunities,
+  parseSchedule,
+  verificationToken,
+} from "./parse.js";
 
 export const ORIGIN = "https://app.betterimpact.com";
 const LOGIN_URL = `${ORIGIN}/Login/Login`;
 const LIST_URL = `${ORIGIN}/Volunteer/Schedule/Opportunities`;
+const SCHEDULE_URL = `${ORIGIN}/Volunteer/Schedule/Assignments`;
+const HOURS_URL = `${ORIGIN}/Volunteer/Hours`;
 
 const UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Safari/537.36";
@@ -103,6 +115,25 @@ export async function readList(jar) {
   return parseOpportunities(page.html);
 }
 
+// Shifts signed up for but not yet done. null = session expired, sign in again.
+export async function readSchedule(jar) {
+  const page = await request(SCHEDULE_URL, jar, { headers: { Referer: `${ORIGIN}/Volunteer/Main` } });
+  if (isLoginPage(page.html)) return null;
+  if (!isSchedulePage(page.html)) return [];
+  return parseSchedule(page.html);
+}
+
+// Logged hours with their approval status. null = session expired.
+export async function readHours(jar) {
+  const page = await request(HOURS_URL, jar, { headers: { Referer: `${ORIGIN}/Volunteer/Main` } });
+  if (isLoginPage(page.html)) return null;
+  if (!isHoursPage(page.html)) return [];
+  return parseHours(page.html);
+}
+
 export function detailsUrl(guid) {
   return `${ORIGIN}/Volunteer/Schedule/OpportunityDetails?guid=${encodeURIComponent(guid)}`;
 }
+
+export const SCHEDULE_PAGE_URL = SCHEDULE_URL;
+export const HOURS_PAGE_URL = HOURS_URL;

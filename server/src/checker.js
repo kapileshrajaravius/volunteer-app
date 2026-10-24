@@ -26,21 +26,25 @@ export function rememberSession(userId, jar) {
   sessions.set(userId, jar);
 }
 
-// Reads one user's list with their own login. Reuses a live session, and signs
-// in again only when the old session has expired.
-async function listForUser(user) {
+// Runs a read against a user's own session, signing in again if it expired.
+// `reader(jar)` returns the data, or null to mean "session no longer valid".
+// Shared by the checker and the on-demand schedule/hours endpoints so one login
+// is reused instead of a fresh login per request.
+export async function withSession(user, reader) {
   let jar = sessions.get(user.id);
   if (jar) {
-    const list = await readList(jar);
-    if (list) return list;
+    const data = await reader(jar);
+    if (data !== null) return data;
   }
   const password = decryptSecret(user.password_cipher, user.password_iv);
   jar = await signIn(user.username, password);
   sessions.set(user.id, jar);
-  const list = await readList(jar);
-  if (!list) throw new BIError("UNREACHABLE");
-  return list;
+  const data = await reader(jar);
+  if (data === null) throw new BIError("UNREACHABLE");
+  return data;
 }
+
+const listForUser = (user) => withSession(user, readList);
 
 // Saves a user's new list and alerts them about anything new. Exported so the
 // connect endpoint can store the first list right away (notify: false).

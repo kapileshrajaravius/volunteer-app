@@ -2,9 +2,9 @@
 // Never log request bodies: they can contain a password.
 
 import express from "express";
-import { BIError, detailsUrl, readList, signIn } from "./betterimpact.js";
+import { BIError, detailsUrl, readHours, readList, readSchedule, signIn } from "./betterimpact.js";
 import { encryptSecret, hashToken, newSessionToken } from "./crypto.js";
-import { applyList, forgetSession, rememberSession } from "./checker.js";
+import { applyList, forgetSession, rememberSession, withSession } from "./checker.js";
 import { publicKey, sendToUser } from "./push.js";
 
 const MESSAGES = {
@@ -131,6 +131,37 @@ export function createApi(db) {
       .all(req.user.id)
       .map((r) => ({ ...r, firstSeenAt: r.firstSeenAt + "Z", url: detailsUrl(r.guid) }));
     res.json({ ok: true, items: rows });
+  });
+
+  // Shifts booked but not done yet. Fetched live from the user's own session.
+  app.get("/api/schedule", auth, async (req, res) => {
+    try {
+      const items = await withSession(req.user, readSchedule);
+      res.json({ ok: true, items });
+    } catch (err) {
+      const code = err instanceof BIError ? err.code : "UNREACHABLE";
+      if (code === "BAD_CREDENTIALS") {
+        db.prepare("UPDATE users SET disconnected_at = datetime('now') WHERE id = ?").run(req.user.id);
+        forgetSession(req.user.id);
+      }
+      fail(res, 502, code === "BAD_CREDENTIALS" ? "UNAUTHORIZED" : "UNREACHABLE");
+    }
+  });
+
+  // Past logged hours with their approval status.
+  app.get("/api/hours", auth, async (req, res) => {
+    try {
+      const items = await withSession(req.user, readHours);
+      const approved = items.filter((h) => (h.status || "").toLowerCase() === "approved");
+      res.json({ ok: true, items, approved });
+    } catch (err) {
+      const code = err instanceof BIError ? err.code : "UNREACHABLE";
+      if (code === "BAD_CREDENTIALS") {
+        db.prepare("UPDATE users SET disconnected_at = datetime('now') WHERE id = ?").run(req.user.id);
+        forgetSession(req.user.id);
+      }
+      fail(res, 502, code === "BAD_CREDENTIALS" ? "UNAUTHORIZED" : "UNREACHABLE");
+    }
   });
 
   app.get("/api/alerts", auth, (req, res) => {

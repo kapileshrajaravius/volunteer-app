@@ -3,91 +3,139 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Shift Watch — volunteer opportunity alerts</title>
-  <meta name="theme-color" content="#1f3a2e">
+  <title>Shift Watch</title>
+  <meta name="theme-color" content="#0e0b09">
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Hanken+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="wrap bar">
-      <div class="brand">Shift&nbsp;Watch</div>
-      <nav id="nav" class="nav hidden">
-        <button data-view="feed" class="tab active">Alerts</button>
-        <button data-view="browse" class="tab">All</button>
-        <button data-view="settings" class="tab">Settings</button>
-      </nav>
-    </div>
-  </header>
+  <div class="glow"></div>
 
-  <main class="wrap" id="main">
-    <!-- Connect -->
-    <section id="connect" class="view">
-      <h1 class="lede">Get a heads-up the moment a volunteer spot opens.</h1>
-      <p class="sub">Shift Watch signs into your own MyImpactPage every few minutes and pings your phone when a new opportunity or shift shows up, so you're not refreshing the page all day.</p>
-
-      <form id="connect-form" class="card form" autocomplete="off">
-        <h2>Connect your account</h2>
-        <label>MyImpactPage username
-          <input id="u" name="username" type="text" autocapitalize="none" autocorrect="off" required>
-        </label>
-        <label>Password
-          <input id="p" name="password" type="password" required>
-        </label>
-        <p id="connect-error" class="error" role="alert"></p>
-        <button id="connect-btn" type="submit" class="primary">Connect</button>
-        <p class="fineprint">Your login is stored encrypted and only used to read your own opportunity list. It's never shared, and you can delete it anytime. <a href="privacy.html">How this works &amp; privacy</a>.</p>
+  <!-- ===== Logged out ===== -->
+  <section id="gate" class="gate">
+    <div class="gate-card">
+      <div class="logo"><span class="logo-mark">SW</span><span class="logo-word">Shift Watch</span></div>
+      <h1>Catch the shift before it's gone.</h1>
+      <p class="gate-sub">Connect your MyImpactPage once. Shift Watch keeps an eye on it and pings your phone the second a new opportunity opens, plus it keeps your booked shifts and approved hours in one place.</p>
+      <form id="connect-form" autocomplete="off">
+        <label>Username<input id="u" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
+        <label>Password<input id="p" type="password" required></label>
+        <p id="connect-error" class="err" role="alert"></p>
+        <button id="connect-btn" type="submit">Connect my account</button>
       </form>
+      <p class="gate-fine">Your login is encrypted and only ever used to read your own account. <a href="privacy.html">How this works</a>.</p>
+    </div>
+    <p class="disclaimer">Not affiliated with Better Impact or any volunteer organization.</p>
+  </section>
 
-      <p class="unofficial">Not affiliated with Better Impact or any volunteer organization. A personal tool that reads the same page you already can.</p>
-    </section>
-
-    <!-- Alerts feed -->
-    <section id="feed" class="view hidden">
-      <div class="rowhead">
-        <h2>Recent alerts</h2>
-        <button id="enable-push" class="ghost">Turn on phone alerts</button>
+  <!-- ===== App ===== -->
+  <div id="app" class="app hidden">
+    <header class="top">
+      <div class="top-inner">
+        <div class="logo"><span class="logo-mark">SW</span><span class="logo-word">Shift Watch</span></div>
+        <nav class="pills" id="nav">
+          <button class="pill active" data-view="home">Home</button>
+          <button class="pill" data-view="available">Available</button>
+          <button class="pill" data-view="booked">Booked</button>
+          <button class="pill" data-view="hours">Hours</button>
+        </nav>
+        <button class="avatar" id="avatar" title="Settings">··</button>
       </div>
-      <p id="push-note" class="note hidden"></p>
-      <div id="feed-list" class="stack"></div>
-      <p id="feed-empty" class="empty hidden">No alerts yet. When something new is posted, it'll appear here and on your phone.</p>
-    </section>
+    </header>
 
-    <!-- Browse all -->
-    <section id="browse" class="view hidden">
-      <div class="rowhead">
-        <h2>Your opportunities</h2>
-        <div class="layouts" role="group" aria-label="Layout">
-          <button data-layout="cards" class="seg active">Cards</button>
-          <button data-layout="list" class="seg">List</button>
-          <button data-layout="by-org" class="seg">By area</button>
+    <main class="main">
+      <!-- Home -->
+      <section id="home" class="view">
+        <h1 class="hello">Hey, <span id="hello-name">there</span></h1>
+        <p class="today" id="today"></p>
+
+        <div class="stats">
+          <button class="stat" data-go="available">
+            <span class="stat-label">Available now</span>
+            <span class="stat-num" id="s-available">—</span>
+            <span class="stat-foot">opportunities you can sign up for</span>
+          </button>
+          <button class="stat" data-go="booked">
+            <span class="stat-label">Booked</span>
+            <span class="stat-num" id="s-booked">—</span>
+            <span class="stat-foot">shifts coming up</span>
+          </button>
+          <button class="stat" data-go="hours">
+            <span class="stat-label">Approved hours</span>
+            <span class="stat-num" id="s-hours">—</span>
+            <span class="stat-foot">logged &amp; approved</span>
+          </button>
         </div>
-      </div>
-      <input id="filter" class="filter" type="search" placeholder="Filter by name or area…">
-      <div id="browse-body"></div>
-    </section>
 
-    <!-- Settings -->
-    <section id="settings" class="view hidden">
-      <h2>Settings</h2>
-      <div class="card">
-        <p><strong>Signed in as</strong> <span id="who">—</span></p>
-        <p id="status-line" class="muted"></p>
-        <p id="last-check" class="muted"></p>
-      </div>
-      <div class="card">
-        <h3>Phone alerts</h3>
-        <p class="muted">Add this page to your Home Screen first on iPhone, then turn alerts on.</p>
-        <button id="settings-push" class="ghost">Turn on phone alerts</button>
-        <button id="test-push" class="ghost">Send a test alert</button>
-      </div>
-      <div class="card danger">
-        <h3>Disconnect</h3>
-        <p class="muted">Deletes your saved login and all your data from the server right away.</p>
-        <button id="delete-btn" class="danger-btn">Delete my account</button>
-      </div>
-    </section>
-  </main>
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Recent alerts</h2>
+            <button id="enable-push" class="mini">Turn on phone alerts</button>
+          </div>
+          <p id="push-note" class="note hidden"></p>
+          <div id="home-alerts" class="rows"></div>
+          <p id="home-alerts-empty" class="muted hidden">Nothing new yet. When a spot opens, it shows up here and on your phone.</p>
+        </div>
+      </section>
+
+      <!-- Available -->
+      <section id="available" class="view hidden">
+        <div class="panel">
+          <div class="panel-head">
+            <h2>Available opportunities</h2>
+            <div class="seg" role="group" aria-label="Layout">
+              <button data-layout="cards" class="on">Cards</button>
+              <button data-layout="list">List</button>
+              <button data-layout="area">By area</button>
+            </div>
+          </div>
+          <input id="filter" class="search" type="search" placeholder="Filter by name or area…">
+          <div id="available-body"></div>
+        </div>
+      </section>
+
+      <!-- Booked -->
+      <section id="booked" class="view hidden">
+        <div class="panel">
+          <div class="panel-head"><h2>Booked, not done yet</h2><button class="mini" id="reload-booked">Refresh</button></div>
+          <div id="booked-body"><p class="muted">Loading…</p></div>
+        </div>
+      </section>
+
+      <!-- Hours -->
+      <section id="hours" class="view hidden">
+        <div class="panel">
+          <div class="panel-head"><h2>Your hours</h2><button class="mini" id="reload-hours">Refresh</button></div>
+          <div id="hours-summary" class="hours-summary hidden"></div>
+          <div id="hours-body"><p class="muted">Loading…</p></div>
+        </div>
+      </section>
+
+      <!-- Settings -->
+      <section id="settings" class="view hidden">
+        <div class="panel">
+          <div class="panel-head"><h2>Settings</h2></div>
+          <p class="kv"><span>Signed in as</span><strong id="who">—</strong></p>
+          <p class="kv"><span>Status</span><span id="status-line" class="muted"></span></p>
+          <p class="kv"><span>Last checked</span><span id="last-check" class="muted"></span></p>
+          <div class="divider"></div>
+          <h3>Phone alerts</h3>
+          <p class="muted small">On iPhone, add this page to your Home Screen first, then turn alerts on.</p>
+          <div class="btn-row">
+            <button class="mini" id="settings-push">Turn on phone alerts</button>
+            <button class="mini" id="test-push">Send a test</button>
+          </div>
+          <div class="divider"></div>
+          <h3 class="danger-h">Disconnect</h3>
+          <p class="muted small">Deletes your saved login and all your data from the server right away.</p>
+          <button class="danger" id="delete-btn">Delete my account</button>
+        </div>
+      </section>
+    </main>
+  </div>
 
   <script src="config.js"></script>
   <script src="app.js"></script>

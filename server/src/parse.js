@@ -92,3 +92,103 @@ export function isOpportunityPage(html) {
   const $ = cheerio.load(html);
   return $('input[name="OrganizationId"], select[name="OrganizationId"]').length > 0 || $("table.fancy").length > 0;
 }
+
+// Generic reader for the "table.fancy" grids used by the Schedule and Hours
+// pages. Columns are matched by their header text, so a column being moved or
+// a blank checkbox column being added doesn't shift everything. Header index
+// lines up with cell index on these pages (both include the blank columns).
+function readFancyTable(html, columns) {
+  const $ = cheerio.load(html);
+  const table = $("table.fancy").first();
+  if (!table.length) return null;
+
+  const headers = table
+    .find("thead th, thead td")
+    .toArray()
+    .map((h) => $(h).text().replace(/\s+/g, " ").trim().toLowerCase());
+
+  const index = {};
+  for (const [key, label] of Object.entries(columns)) {
+    index[key] = headers.indexOf(label.toLowerCase());
+  }
+
+  const rows = [];
+  table.find("tbody tr").each((_, tr) => {
+    const cells = $(tr)
+      .find("td")
+      .toArray()
+      .map((td) => $(td).text().replace(/\s+/g, " ").trim());
+    if (cells.length < 2) return;
+
+    const row = {};
+    let any = false;
+    for (const [key, i] of Object.entries(index)) {
+      row[key] = i >= 0 && i < cells.length ? cells[i] : "";
+      if (row[key]) any = true;
+    }
+    if (any) rows.push(row);
+  });
+  return rows;
+}
+
+// Schedule page: shifts you've signed up for but haven't done yet.
+export function parseSchedule(html) {
+  const rows = readFancyTable(html, {
+    org: "Organization",
+    activity: "Activity",
+    date: "Date",
+    start: "Start",
+    end: "End",
+  });
+  if (!rows) return [];
+  return rows
+    .filter((r) => r.activity)
+    .map((r) => ({
+      org: r.org || null,
+      activity: r.activity,
+      date: r.date || null, // can be an actual date or "Flexible Schedule"
+      start: r.start || null,
+      end: r.end || null,
+    }));
+}
+
+export function isSchedulePage(html) {
+  const $ = cheerio.load(html);
+  if ($("table.fancy").length === 0) return false;
+  const headers = $("table.fancy thead th, table.fancy thead td")
+    .toArray()
+    .map((h) => $(h).text().trim().toLowerCase());
+  // Start/End are unique to the schedule grid; the Hours grid has neither, so
+  // this won't match the Hours page (whose "Date Volunteered" header would
+  // otherwise look date-ish).
+  return headers.includes("activity") && headers.includes("start") && headers.includes("end");
+}
+
+// Hours page: logged hours, each with a status (Approved / Pending / etc.).
+export function parseHours(html) {
+  const rows = readFancyTable(html, {
+    activity: "Activity",
+    hours: "Hours",
+    dateVolunteered: "Date Volunteered",
+    dateCreated: "Date Created",
+    status: "Status",
+  });
+  if (!rows) return [];
+  return rows
+    .filter((r) => r.activity)
+    .map((r) => ({
+      activity: r.activity,
+      hours: r.hours || null, // "H:MM" as the site shows it
+      dateVolunteered: r.dateVolunteered || null,
+      status: r.status || null,
+    }));
+}
+
+export function isHoursPage(html) {
+  const $ = cheerio.load(html);
+  if ($("table.fancy").length === 0) return false;
+  const headers = $("table.fancy thead th, table.fancy thead td")
+    .toArray()
+    .map((h) => $(h).text().toLowerCase());
+  return headers.some((h) => h.includes("hours")) && headers.some((h) => h.includes("status"));
+}
