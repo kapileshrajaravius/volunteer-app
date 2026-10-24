@@ -184,6 +184,32 @@ export function parseHours(html) {
     }));
 }
 
+// An activity's detail page. Tells us the true type (scheduled vs flexible) and,
+// for a flexible activity the user can join, the IDs its Sign Up button uses.
+export function parseOpportunityDetails(html) {
+  const $ = cheerio.load(html);
+  const bodyText = $("body").text();
+  // "This activity has no schedule" is MyImpactPage's own wording for a
+  // self-managed / flexible activity. The list name alone is unreliable.
+  const flexible = /no schedule/i.test(bodyText);
+
+  let signup = null;
+  $("[data-url]").each((_, el) => {
+    const u = $(el).attr("data-url") || "";
+    if (/SignupForUnscheduledShift/i.test(u)) {
+      const q = new URLSearchParams(u.split("?")[1] || "");
+      signup = {
+        activityShiftId: q.get("activityShiftId"),
+        activityId: q.get("activityId"),
+        organizationMemberId: q.get("organizationMemberId"),
+        groupSize: q.get("groupSize") || "1",
+      };
+    }
+  });
+
+  return { flexible, signup, canSignUp: Boolean(signup) };
+}
+
 export function isHoursPage(html) {
   const $ = cheerio.load(html);
   if ($("table.fancy").length === 0) return false;

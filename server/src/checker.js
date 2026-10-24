@@ -4,7 +4,7 @@
 // credentials are never used to read anything for anyone else. A short gap
 // between users keeps the request rate to MyImpactPage gentle.
 
-import { BIError, detailsUrl, readList, signIn } from "./betterimpact.js";
+import { BIError, detailsUrl, readList, readOpportunityMeta, signIn } from "./betterimpact.js";
 import { decryptSecret } from "./crypto.js";
 import { describe, findChanges } from "./diff.js";
 import { sendToUser } from "./push.js";
@@ -45,6 +45,34 @@ export async function withSession(user, reader) {
 }
 
 const listForUser = (user) => withSession(user, readList);
+
+// Reads each unknown activity's detail page once to learn its true type
+// (flexible vs scheduled) and caches it. Throttled, one user at a time.
+const metaInFlight = new Set();
+export async function populateMeta(db, user, guids) {
+  if (metaInFlight.has(user.id)) return;
+  metaInFlight.add(user.id);
+  try {
+    for (const guid of guids) {
+      try {
+        const meta = await withSession(user, (jar) => readOpportunityMeta(jar, guid));
+        if (meta) {
+          db.prepare(
+            `INSERT INTO activity_meta (user_id, guid, flexible, can_sign_up, updated_at)
+             VALUES (?, ?, ?, ?, datetime('now'))
+             ON CONFLICT(user_id, guid) DO UPDATE SET flexible = excluded.flexible,
+               can_sign_up = excluded.can_sign_up, updated_at = datetime('now')`,
+          ).run(user.id, guid, meta.flexible ? 1 : 0, meta.canSignUp ? 1 : 0);
+        }
+      } catch {
+        /* one activity failing shouldn't stop the rest */
+      }
+      await sleep(1500);
+    }
+  } finally {
+    metaInFlight.delete(user.id);
+  }
+}
 
 // Saves a user's new list and alerts them about anything new. Exported so the
 // connect endpoint can store the first list right away (notify: false).

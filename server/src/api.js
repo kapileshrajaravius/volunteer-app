@@ -2,9 +2,9 @@
 // Never log request bodies: they can contain a password.
 
 import express from "express";
-import { BIError, detailsUrl, readHours, readList, readSchedule, signIn } from "./betterimpact.js";
+import { BIError, detailsUrl, readHours, readList, readOpportunityMeta, readSchedule, signIn, signUpUnscheduled } from "./betterimpact.js";
 import { encryptSecret, hashToken, newSessionToken } from "./crypto.js";
-import { applyList, forgetSession, rememberSession, withSession } from "./checker.js";
+import { applyList, forgetSession, populateMeta, rememberSession, withSession } from "./checker.js";
 import { publicKey, sendToUser } from "./push.js";
 
 const MESSAGES = {
@@ -124,13 +124,52 @@ export function createApi(db) {
   app.get("/api/opportunities", auth, (req, res) => {
     const rows = db
       .prepare(
-        `SELECT guid, name, org, category, shifts, start_date AS startDate, end_date AS endDate,
-                first_seen_at AS firstSeenAt
-         FROM seen WHERE user_id = ? ORDER BY org, category, name`,
+        `SELECT s.guid, s.name, s.org, s.category, s.shifts, s.start_date AS startDate, s.end_date AS endDate,
+                s.first_seen_at AS firstSeenAt, m.flexible AS flexible, m.can_sign_up AS canSignUp
+         FROM seen s LEFT JOIN activity_meta m ON m.user_id = s.user_id AND m.guid = s.guid
+         WHERE s.user_id = ? ORDER BY s.org, s.category, s.name`,
       )
       .all(req.user.id)
-      .map((r) => ({ ...r, firstSeenAt: r.firstSeenAt + "Z", url: detailsUrl(r.guid) }));
+      .map((r) => ({
+        ...r,
+        flexible: r.flexible == null ? null : Boolean(r.flexible),
+        canSignUp: r.canSignUp == null ? null : Boolean(r.canSignUp),
+        firstSeenAt: r.firstSeenAt + "Z",
+        url: detailsUrl(r.guid),
+      }));
     res.json({ ok: true, items: rows });
+
+    // Fill in any unknown activity types in the background (reads each detail
+    // page once, then it's cached). Fire-and-forget; the next load shows them.
+    const unknown = rows.filter((r) => r.flexible == null).map((r) => r.guid);
+    if (unknown.length) populateMeta(db, req.user, unknown).catch(() => {});
+  });
+
+  // Join a flexible activity. User-initiated only (the app asks first).
+  app.post("/api/book", auth, async (req, res) => {
+    const guid = typeof req.body?.guid === "string" ? req.body.guid : "";
+    if (!guid) return res.status(400).json({ ok: false, error: "Missing activity." });
+    try {
+      const result = await withSession(req.user, (jar) => signUpUnscheduled(jar, guid).then((r) => (r.reason === "SESSION" ? null : r)));
+      if (!result) throw new BIError("UNREACHABLE");
+      if (result.ok) {
+        db.prepare(
+          `INSERT INTO activity_meta (user_id, guid, flexible, can_sign_up, updated_at)
+           VALUES (?, ?, 1, 0, datetime('now'))
+           ON CONFLICT(user_id, guid) DO UPDATE SET can_sign_up = 0, updated_at = datetime('now')`,
+        ).run(req.user.id, guid);
+        return res.json({ ok: true });
+      }
+      const msg = {
+        ALREADY: "You're already signed up for this one.",
+        NOT_FLEXIBLE: "This activity uses scheduled shifts — book it on MyImpactPage.",
+        UNCONFIRMED: "Couldn't confirm the sign-up. Check MyImpactPage.",
+      }[result.reason] || "Couldn't sign up.";
+      return res.status(409).json({ ok: false, error: msg, reason: result.reason });
+    } catch (err) {
+      const code = err instanceof BIError ? err.code : "UNREACHABLE";
+      fail(res, 502, code === "BAD_CREDENTIALS" ? "UNAUTHORIZED" : "UNREACHABLE");
+    }
   });
 
   // Shifts booked but not done yet. Fetched live from the user's own session.

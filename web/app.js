@@ -200,9 +200,16 @@ document.querySelectorAll(".seg button").forEach((b) =>
 );
 const shiftLabel = (o) => (o.shifts == null ? "" : o.shifts === 1 ? "1 shift" : `${o.shifts} shifts`);
 const isRecent = (o) => o.firstSeenAt && Date.now() - new Date(o.firstSeenAt).getTime() < 24 * 3600 * 1000;
-const isFlexible = (o) => /self-managed|flexible/i.test(o.name || "");
-// Label shown on an opportunity: New > Flexible > shift count.
-const oppBadge = (o) => (isRecent(o) ? "New" : isFlexible(o) ? "Flexible" : shiftLabel(o) || "Open");
+// Prefer the server's verified type; fall back to the name until it's known.
+const isFlexible = (o) => (o.flexible == null ? /self-managed|flexible/i.test(o.name || "") : !!o.flexible);
+// The activity's type, shown on every item so flexible vs scheduled is clear.
+const oppType = (o) => (isFlexible(o) ? "Flexible" : o.shifts != null ? `${o.shifts} shift${o.shifts === 1 ? "" : "s"}` : "Scheduled");
+function tagEl(text, cls) {
+  const s = document.createElement("span");
+  s.className = "tag" + (cls ? " " + cls : "");
+  s.textContent = text;
+  return s;
+}
 
 function renderAvailable() {
   const q = $("filter").value.trim().toLowerCase();
@@ -213,18 +220,7 @@ function renderAvailable() {
 
   if (layout === "cards") {
     const grid = document.createElement("div"); grid.className = "grid";
-    for (const o of items) {
-      const a = document.createElement("a");
-      a.className = "oppcard"; a.href = o.url; a.target = "_blank"; a.rel = "noopener";
-      a.innerHTML = `<div class="oc-name"></div><div class="oc-meta"></div>`;
-      a.querySelector(".oc-name").textContent = o.name;
-      a.querySelector(".oc-meta").textContent = [o.org, o.category].filter(Boolean).join(" · ");
-      const t = document.createElement("span");
-      t.className = "tag" + (isRecent(o) ? " new" : "");
-      t.textContent = oppBadge(o);
-      a.appendChild(t);
-      grid.appendChild(a);
-    }
+    for (const o of items) grid.appendChild(oppCard(o));
     body.appendChild(grid);
   } else if (layout === "list") {
     const rows = document.createElement("div"); rows.className = "rows";
@@ -242,14 +238,61 @@ function renderAvailable() {
     }
   }
 }
-function oppRow(o) {
+
+// Sign Up button for a flexible activity the user hasn't joined yet.
+function bookBtn(o) {
+  if (!o.canSignUp) return null;
+  const b = document.createElement("button");
+  b.className = "book"; b.textContent = "Sign up";
+  b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); book(o, b); });
+  return b;
+}
+async function book(o, btn) {
+  if (!confirm(`Sign up for "${o.name}" on your MyImpactPage account?`)) return;
+  btn.disabled = true; btn.textContent = "Signing up…";
+  const { status, body } = await api("/api/book", { method: "POST", body: JSON.stringify({ guid: o.guid }) });
+  if (status === 401) return logout();
+  if (status === 200 && body.ok) {
+    btn.textContent = "Signed up ✓";
+    setTimeout(loadAvailable, 800);
+  } else {
+    alert(body.error || "Couldn't sign up. Try on MyImpactPage.");
+    btn.disabled = false; btn.textContent = "Sign up";
+  }
+}
+
+function oppCard(o) {
+  const card = document.createElement("div");
+  card.className = "oppcard";
   const a = document.createElement("a");
-  a.className = "row"; a.href = o.url; a.target = "_blank"; a.rel = "noopener";
-  a.innerHTML = `<div class="r-main"><div class="r-name"></div><div class="r-sub"></div></div><div class="r-right"></div><span class="chev">›</span>`;
-  a.querySelector(".r-name").textContent = o.name;
-  a.querySelector(".r-sub").textContent = [o.org, o.category].filter(Boolean).join(" · ");
-  a.querySelector(".r-right").textContent = oppBadge(o);
-  return a;
+  a.className = "oc-name"; a.href = o.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = o.name;
+  const meta = document.createElement("div"); meta.className = "oc-meta";
+  meta.textContent = [o.org, o.category].filter(Boolean).join(" · ");
+  const tags = document.createElement("div"); tags.className = "oc-tags";
+  if (isRecent(o)) tags.appendChild(tagEl("New", "new"));
+  tags.appendChild(tagEl(oppType(o), isFlexible(o) ? "amber" : "green"));
+  card.append(a, meta, tags);
+  const b = bookBtn(o);
+  if (b) card.appendChild(b);
+  return card;
+}
+
+function oppRow(o) {
+  const row = document.createElement("div"); row.className = "row";
+  const main = document.createElement("div"); main.className = "r-main";
+  const a = document.createElement("a");
+  a.className = "r-name"; a.href = o.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = o.name;
+  a.style.textDecoration = "none"; a.style.color = "inherit";
+  const sub = document.createElement("div"); sub.className = "r-sub";
+  sub.textContent = [o.org, o.category].filter(Boolean).join(" · ");
+  main.append(a, sub);
+  const right = document.createElement("div"); right.className = "r-right";
+  if (isRecent(o)) right.appendChild(tagEl("New", "new"));
+  right.appendChild(tagEl(oppType(o), isFlexible(o) ? "amber" : "green"));
+  const b = bookBtn(o);
+  if (b) right.appendChild(b);
+  row.append(main, right);
+  return row;
 }
 
 // ---------- booked ----------

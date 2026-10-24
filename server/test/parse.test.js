@@ -75,3 +75,30 @@ test("schedule and hours pages aren't confused with each other or login", () => 
   assert.equal(isSchedulePage(loginPage()), false);
   assert.equal(isHoursPage(loginPage()), false);
 });
+
+import { parseOpportunityDetails } from "../src/parse.js";
+
+const flexDetail = `<html><body>
+<h1>Self-Managed - Frisco Garden Club</h1>
+Activity Details Schedule This activity has no schedule. There are currently 71 of 100 openings available for this activity
+<button type="button" id="su" data-url="/Volunteer/Schedule/SignupForUnscheduledShift?activityShiftId=111&activityId=222&organizationMemberId=333&groupSize=1" data-openings="71">Sign Up</button>
+</body></html>`;
+
+const flexAlready = `<html><body>
+This activity has no schedule. You are assigned to this activity. You are confirmed for this activity.
+<a class="red ui-button">Remove me from the backup list</a>
+</body></html>`;
+
+test("detail page: flexible + sign-up ids", () => {
+  const d = parseOpportunityDetails(flexDetail);
+  assert.equal(d.flexible, true);
+  assert.equal(d.canSignUp, true);
+  assert.deepEqual(d.signup, { activityShiftId: "111", activityId: "222", organizationMemberId: "333", groupSize: "1" });
+});
+
+test("detail page: flexible but already joined has no sign-up button", () => {
+  const d = parseOpportunityDetails(flexAlready);
+  assert.equal(d.flexible, true);
+  assert.equal(d.canSignUp, false);
+  assert.equal(d.signup, null);
+});

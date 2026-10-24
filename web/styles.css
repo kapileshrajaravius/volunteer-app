@@ -203,6 +203,12 @@ button[type=submit]:disabled { opacity: 0.6; cursor: default; }
 .oppcard:hover { border-color: var(--accent); }
 .oppcard .oc-name { font-weight: 600; margin-bottom: 5px; }
 .oppcard .oc-meta { font-size: 0.8rem; color: var(--muted); }
+.oppcard .oc-name { text-decoration: none; color: inherit; display: block; }
+.oppcard .oc-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.oc-tags .tag { margin-top: 0; }
+.book { margin-top: 12px; width: 100%; border: 0; border-radius: 10px; font: inherit; font-weight: 600; font-size: 0.85rem; padding: 9px; cursor: pointer; color: var(--accent-ink); background: var(--grad); box-shadow: 0 4px 12px var(--focus); }
+.book:disabled { opacity: 0.7; cursor: default; }
+.r-right .book { margin-top: 0; width: auto; padding: 7px 13px; box-shadow: none; }
 
 .tag { display: inline-block; font-size: 0.72rem; font-weight: 600; border-radius: 999px; padding: 3px 9px; margin-top: 10px; background: var(--glass-2); border: 1px solid var(--hairline); color: var(--accent-soft); }
 .row .tag, .r-right .tag { margin-top: 0; }

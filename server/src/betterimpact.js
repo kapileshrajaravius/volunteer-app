@@ -15,6 +15,7 @@ import {
   loginErrorText,
   parseHours,
   parseOpportunities,
+  parseOpportunityDetails,
   parseSchedule,
   verificationToken,
 } from "./parse.js";
@@ -151,6 +152,41 @@ export async function readHours(jar) {
 
 export function detailsUrl(guid) {
   return `${ORIGIN}/Volunteer/Schedule/OpportunityDetails?guid=${encodeURIComponent(guid)}`;
+}
+
+const DETAILS_URL = `${ORIGIN}/Volunteer/Schedule/OpportunityDetails`;
+const SIGNUP_URL = `${ORIGIN}/Volunteer/Schedule/SignupForUnscheduledShift`;
+
+// An activity's detail page: true type + (if joinable) its Sign Up IDs.
+// null = session expired.
+export async function readOpportunityMeta(jar, guid) {
+  const page = await request(`${DETAILS_URL}?guid=${encodeURIComponent(guid)}`, jar, { headers: { Referer: LIST_URL } });
+  if (isLoginPage(page.html)) return null;
+  return parseOpportunityDetails(page.html);
+}
+
+// Signs the user up for a flexible (unscheduled) activity, then re-reads the
+// page to confirm the Sign Up button is gone. User-initiated only.
+export async function signUpUnscheduled(jar, guid) {
+  const meta = await readOpportunityMeta(jar, guid);
+  if (meta === null) return { ok: false, reason: "SESSION" };
+  if (!meta.signup) return { ok: false, reason: meta.flexible ? "ALREADY" : "NOT_FLEXIBLE" };
+
+  const q = new URLSearchParams({
+    activityShiftId: meta.signup.activityShiftId || "",
+    activityId: meta.signup.activityId || "",
+    organizationMemberId: meta.signup.organizationMemberId || "",
+    groupSize: meta.signup.groupSize || "1",
+  });
+  const page = await request(`${SIGNUP_URL}?${q.toString()}`, jar, {
+    headers: { Referer: `${DETAILS_URL}?guid=${encodeURIComponent(guid)}` },
+  });
+  if (isLoginPage(page.html)) return { ok: false, reason: "SESSION" };
+
+  // Confirm by re-reading: a successful sign-up removes the Sign Up button.
+  const after = await readOpportunityMeta(jar, guid);
+  if (after && !after.signup) return { ok: true };
+  return { ok: false, reason: "UNCONFIRMED" };
 }
 
 export const SCHEDULE_PAGE_URL = SCHEDULE_URL;

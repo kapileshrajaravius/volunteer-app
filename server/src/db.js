@@ -51,6 +51,18 @@ export function openDb(file = process.env.DB_FILE || "./data/app.db") {
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    -- Cached activity type (flexible vs scheduled), per user+activity, so the
+    -- detail page is read once rather than on every list load. Survives the
+    -- rebuilds of the "seen" table.
+    CREATE TABLE IF NOT EXISTS activity_meta (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      guid TEXT NOT NULL,
+      flexible INTEGER,                      -- 1 flexible, 0 scheduled, null unknown
+      can_sign_up INTEGER,                   -- 1 if a Sign Up button is present
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (user_id, guid)
+    );
+
     CREATE TABLE IF NOT EXISTS push_subs (
       endpoint TEXT PRIMARY KEY,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
