@@ -178,8 +178,16 @@ export async function signUpUnscheduled(jar, guid) {
     organizationMemberId: meta.signup.organizationMemberId || "",
     groupSize: meta.signup.groupSize || "1",
   });
+  // The Sign Up button fires $.post(data-url) with the params in the query
+  // string, so this is a POST to the same URL with an empty form body.
   const page = await request(`${SIGNUP_URL}?${q.toString()}`, jar, {
-    headers: { Referer: `${DETAILS_URL}?guid=${encodeURIComponent(guid)}` },
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      Referer: `${DETAILS_URL}?guid=${encodeURIComponent(guid)}`,
+      Origin: ORIGIN,
+    },
+    body: "",
   });
   if (isLoginPage(page.html)) return { ok: false, reason: "SESSION" };
 
