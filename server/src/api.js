@@ -1,0 +1,193 @@
+// The API the website talks to.
+// Never log request bodies: they can contain a password.
+
+import express from "express";
+import { BIError, detailsUrl, readList, signIn } from "./betterimpact.js";
+import { encryptSecret, hashToken, newSessionToken } from "./crypto.js";
+import { applyList, forgetSession, rememberSession } from "./checker.js";
+import { publicKey, sendToUser } from "./push.js";
+
+const MESSAGES = {
+  BAD_CREDENTIALS: "MyImpactPage didn't accept that username and password.",
+  UNREACHABLE: "Couldn't reach MyImpactPage. Try again in a minute.",
+  BLOCKED: "MyImpactPage is limiting requests right now. Try again later.",
+  NOT_LIST: "Signed in, but couldn't find your opportunity list.",
+  TOO_MANY: "Too many tries. Wait 15 minutes and try again.",
+  INVALID: "Enter your MyImpactPage username and password.",
+  UNAUTHORIZED: "Please connect your account again.",
+};
+
+const fail = (res, status, code, detail) =>
+  res.status(status).json({ ok: false, code, error: MESSAGES[code] || "Something went wrong.", detail: detail || undefined });
+
+// Simple in-memory limit on connect attempts, per IP.
+const attempts = new Map();
+const CONNECT_LIMIT = Number(process.env.CONNECT_LIMIT || 5);
+function tooMany(ip) {
+  const now = Date.now();
+  const list = (attempts.get(ip) || []).filter((t) => now - t < 15 * 60 * 1000);
+  list.push(now);
+  attempts.set(ip, list);
+  return list.length > CONNECT_LIMIT;
+}
+
+export function createApi(db) {
+  const app = express();
+  app.set("trust proxy", 1);
+  app.disable("x-powered-by");
+
+  const allowed = (process.env.ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    if (origin && allowed.includes(origin)) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+    }
+    if (req.method === "OPTIONS") return res.sendStatus(204);
+    next();
+  });
+
+  app.use(express.json({ limit: "10kb" }));
+
+  const auth = (req, res, next) => {
+    const header = req.headers.authorization || "";
+    const token = header.startsWith("Bearer ") ? header.slice(7) : null;
+    if (!token) return fail(res, 401, "UNAUTHORIZED");
+    const row = db
+      .prepare("SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?")
+      .get(hashToken(token));
+    if (!row) return fail(res, 401, "UNAUTHORIZED");
+    req.user = row;
+    req.tokenHash = hashToken(token);
+    next();
+  };
+
+  app.get("/health", (_req, res) => res.json({ ok: true }));
+
+  // Sign in with a MyImpactPage login. The login is tested first and only
+  // saved if it works, so a typo never gets stored.
+  app.post("/api/connect", async (req, res) => {
+    if (tooMany(req.ip)) return fail(res, 429, "TOO_MANY");
+
+    const username = typeof req.body?.username === "string" ? req.body.username.trim().toLowerCase() : "";
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+    if (!username || !password || username.length > 200 || password.length > 200) {
+      return fail(res, 400, "INVALID");
+    }
+
+    let jar, list;
+    try {
+      jar = await signIn(username, password);
+      list = await readList(jar);
+      if (!list) throw new BIError("NOT_LIST");
+    } catch (err) {
+      if (err instanceof BIError) {
+        return fail(res, err.code === "BAD_CREDENTIALS" ? 401 : 502, err.code, err.detail);
+      }
+      console.warn(`[connect] failed: ${err.code || err.name}`);
+      return fail(res, 500, "UNREACHABLE");
+    }
+
+    const sealed = encryptSecret(password);
+    db.prepare(
+      `INSERT INTO users (username, password_cipher, password_iv) VALUES (?, ?, ?)
+       ON CONFLICT(username) DO UPDATE SET password_cipher = excluded.password_cipher,
+         password_iv = excluded.password_iv, disconnected_at = NULL`,
+    ).run(username, sealed.cipher, sealed.iv);
+    const user = db.prepare("SELECT id FROM users WHERE username = ?").get(username);
+
+    rememberSession(user.id, jar);
+    await applyList(db, user.id, list, { notify: false });
+
+    const token = newSessionToken();
+    db.prepare("INSERT INTO sessions (token_hash, user_id) VALUES (?, ?)").run(hashToken(token), user.id);
+    res.json({ ok: true, token, username, count: list.length });
+  });
+
+  app.get("/api/me", auth, (req, res) => {
+    const subs = db.prepare("SELECT COUNT(*) AS n FROM push_subs WHERE user_id = ?").get(req.user.id).n;
+    res.json({
+      ok: true,
+      username: req.user.username,
+      disconnected: Boolean(req.user.disconnected_at),
+      lastCheckedAt: req.user.last_checked_at ? req.user.last_checked_at + "Z" : null,
+      devices: subs,
+    });
+  });
+
+  app.get("/api/opportunities", auth, (req, res) => {
+    const rows = db
+      .prepare(
+        `SELECT guid, name, org, category, shifts, start_date AS startDate, end_date AS endDate,
+                first_seen_at AS firstSeenAt
+         FROM seen WHERE user_id = ? ORDER BY org, category, name`,
+      )
+      .all(req.user.id)
+      .map((r) => ({ ...r, firstSeenAt: r.firstSeenAt + "Z", url: detailsUrl(r.guid) }));
+    res.json({ ok: true, items: rows });
+  });
+
+  app.get("/api/alerts", auth, (req, res) => {
+    const rows = db
+      .prepare("SELECT guid, title, body, created_at AS createdAt FROM alerts WHERE user_id = ? ORDER BY id DESC LIMIT 50")
+      .all(req.user.id)
+      .map((r) => ({ ...r, createdAt: r.createdAt + "Z", url: detailsUrl(r.guid) }));
+    res.json({ ok: true, items: rows });
+  });
+
+  app.get("/api/push/key", (_req, res) => res.json({ ok: true, key: publicKey() }));
+
+  app.post("/api/push/subscribe", auth, (req, res) => {
+    const s = req.body?.subscription;
+    if (!s?.endpoint || !s?.keys?.p256dh || !s?.keys?.auth || !/^https:\/\//.test(s.endpoint)) {
+      return res.status(400).json({ ok: false, error: "Bad subscription." });
+    }
+    db.prepare(
+      `INSERT INTO push_subs (endpoint, user_id, p256dh, auth) VALUES (?, ?, ?, ?)
+       ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth`,
+    ).run(s.endpoint, req.user.id, s.keys.p256dh, s.keys.auth);
+    res.json({ ok: true });
+  });
+
+  app.post("/api/push/unsubscribe", auth, (req, res) => {
+    const endpoint = req.body?.endpoint;
+    if (endpoint) db.prepare("DELETE FROM push_subs WHERE endpoint = ? AND user_id = ?").run(endpoint, req.user.id);
+    res.json({ ok: true });
+  });
+
+  app.post("/api/push/test", auth, async (req, res) => {
+    const sent = await sendToUser(db, req.user.id, {
+      title: "Alerts are on",
+      body: "You'll get a notification here when new opportunities show up.",
+      url: "/",
+      tag: "test",
+    });
+    res.json({ ok: true, sent });
+  });
+
+  app.post("/api/logout", auth, (req, res) => {
+    db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(req.tokenHash);
+    res.json({ ok: true });
+  });
+
+  // Deletes everything: saved login, sessions, lists, alerts, devices.
+  app.delete("/api/account", auth, (req, res) => {
+    forgetSession(req.user.id);
+    db.prepare("DELETE FROM users WHERE id = ?").run(req.user.id);
+    res.json({ ok: true });
+  });
+
+  // Last-resort error handler. Logs the error type only, never the request.
+  app.use((err, _req, res, _next) => {
+    console.warn(`[api] ${err.type || err.name || "error"}`);
+    res.status(err.status || 500).json({ ok: false, error: "Something went wrong." });
+  });
+
+  return app;
+}

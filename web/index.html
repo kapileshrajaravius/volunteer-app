@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Shift Watch — volunteer opportunity alerts</title>
+  <meta name="theme-color" content="#1f3a2e">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap bar">
+      <div class="brand">Shift&nbsp;Watch</div>
+      <nav id="nav" class="nav hidden">
+        <button data-view="feed" class="tab active">Alerts</button>
+        <button data-view="browse" class="tab">All</button>
+        <button data-view="settings" class="tab">Settings</button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap" id="main">
+    <!-- Connect -->
+    <section id="connect" class="view">
+      <h1 class="lede">Get a heads-up the moment a volunteer spot opens.</h1>
+      <p class="sub">Shift Watch signs into your own MyImpactPage every few minutes and pings your phone when a new opportunity or shift shows up, so you're not refreshing the page all day.</p>
+
+      <form id="connect-form" class="card form" autocomplete="off">
+        <h2>Connect your account</h2>
+        <label>MyImpactPage username
+          <input id="u" name="username" type="text" autocapitalize="none" autocorrect="off" required>
+        </label>
+        <label>Password
+          <input id="p" name="password" type="password" required>
+        </label>
+        <p id="connect-error" class="error" role="alert"></p>
+        <button id="connect-btn" type="submit" class="primary">Connect</button>
+        <p class="fineprint">Your login is stored encrypted and only used to read your own opportunity list. It's never shared, and you can delete it anytime. <a href="privacy.html">How this works &amp; privacy</a>.</p>
+      </form>
+
+      <p class="unofficial">Not affiliated with Better Impact or any volunteer organization. A personal tool that reads the same page you already can.</p>
+    </section>
+
+    <!-- Alerts feed -->
+    <section id="feed" class="view hidden">
+      <div class="rowhead">
+        <h2>Recent alerts</h2>
+        <button id="enable-push" class="ghost">Turn on phone alerts</button>
+      </div>
+      <p id="push-note" class="note hidden"></p>
+      <div id="feed-list" class="stack"></div>
+      <p id="feed-empty" class="empty hidden">No alerts yet. When something new is posted, it'll appear here and on your phone.</p>
+    </section>
+
+    <!-- Browse all -->
+    <section id="browse" class="view hidden">
+      <div class="rowhead">
+        <h2>Your opportunities</h2>
+        <div class="layouts" role="group" aria-label="Layout">
+          <button data-layout="cards" class="seg active">Cards</button>
+          <button data-layout="list" class="seg">List</button>
+          <button data-layout="by-org" class="seg">By area</button>
+        </div>
+      </div>
+      <input id="filter" class="filter" type="search" placeholder="Filter by name or area…">
+      <div id="browse-body"></div>
+    </section>
+
+    <!-- Settings -->
+    <section id="settings" class="view hidden">
+      <h2>Settings</h2>
+      <div class="card">
+        <p><strong>Signed in as</strong> <span id="who">—</span></p>
+        <p id="status-line" class="muted"></p>
+        <p id="last-check" class="muted"></p>
+      </div>
+      <div class="card">
+        <h3>Phone alerts</h3>
+        <p class="muted">Add this page to your Home Screen first on iPhone, then turn alerts on.</p>
+        <button id="settings-push" class="ghost">Turn on phone alerts</button>
+        <button id="test-push" class="ghost">Send a test alert</button>
+      </div>
+      <div class="card danger">
+        <h3>Disconnect</h3>
+        <p class="muted">Deletes your saved login and all your data from the server right away.</p>
+        <button id="delete-btn" class="danger-btn">Delete my account</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

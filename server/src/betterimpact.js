@@ -1,0 +1,108 @@
+// Signing into MyImpactPage and reading the opportunity list.
+//
+// Rules, copied from Insight's HAC login:
+// - The password only ever goes in a POST body, never a URL.
+// - Failures return fixed codes. A password never goes into an error, a log
+//   line, or anything that gets printed.
+// - Cookies stay in memory only. A saved cookie would be a second credential
+//   to protect, and logging in again costs one request.
+
+import { isLoginPage, isOpportunityPage, loginErrorText, parseOpportunities, verificationToken } from "./parse.js";
+
+export const ORIGIN = "https://app.betterimpact.com";
+const LOGIN_URL = `${ORIGIN}/Login/Login`;
+const LIST_URL = `${ORIGIN}/Volunteer/Schedule/Opportunities`;
+
+const UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0 Safari/537.36";
+
+const TIMEOUT_MS = 20_000;
+
+export class BIError extends Error {
+  // code: BAD_CREDENTIALS | UNREACHABLE | BLOCKED | NOT_LIST
+  constructor(code, detail) {
+    super(code);
+    this.code = code;
+    this.detail = detail || null;
+  }
+}
+
+function absorb(response, jar) {
+  for (const raw of response.headers.getSetCookie?.() ?? []) {
+    const [pair] = raw.split(";");
+    const i = pair.indexOf("=");
+    if (i > 0) jar.set(pair.slice(0, i).trim(), pair.slice(i + 1));
+  }
+}
+
+const cookieHeader = (jar) => [...jar.entries()].map(([k, v]) => `${k}=${v}`).join("; ");
+
+// Follows redirects by hand so cookies set along the way aren't lost.
+async function request(url, jar, init = {}, hops = 5) {
+  let current = url;
+  let options = init;
+  for (let i = 0; i <= hops; i++) {
+    let res;
+    try {
+      res = await fetch(current, {
+        ...options,
+        redirect: "manual",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+        headers: { "User-Agent": UA, Cookie: cookieHeader(jar), ...(options.headers || {}) },
+      });
+    } catch {
+      throw new BIError("UNREACHABLE");
+    }
+    absorb(res, jar);
+
+    if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
+      current = new URL(res.headers.get("location"), current).toString();
+      options = { method: "GET" };
+      continue;
+    }
+    if (res.status === 403 || res.status === 429) throw new BIError("BLOCKED");
+    if (res.status !== 200) throw new BIError("UNREACHABLE");
+    return { html: await res.text(), url: current };
+  }
+  throw new BIError("UNREACHABLE");
+}
+
+// Returns a cookie jar for a signed-in session.
+export async function signIn(username, password) {
+  const jar = new Map();
+  const page = await request(LOGIN_URL, jar);
+  const token = verificationToken(page.html);
+  if (!token) throw new BIError("UNREACHABLE");
+
+  const body = new URLSearchParams({
+    __RequestVerificationToken: token,
+    UserName: username,
+    Password: password,
+    ReturnUrl: "",
+    AgencyGuid: "",
+  });
+
+  const result = await request(LOGIN_URL, jar, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Referer: LOGIN_URL, Origin: ORIGIN },
+    body: body.toString(),
+  });
+
+  if (isLoginPage(result.html)) {
+    throw new BIError("BAD_CREDENTIALS", loginErrorText(result.html));
+  }
+  return jar;
+}
+
+// Reads the list with an existing session. Returns null if the session expired,
+// so the caller can sign in again.
+export async function readList(jar) {
+  const page = await request(LIST_URL, jar, { headers: { Referer: `${ORIGIN}/Volunteer/Main` } });
+  if (isLoginPage(page.html)) return null;
+  if (!isOpportunityPage(page.html)) throw new BIError("NOT_LIST");
+  return parseOpportunities(page.html);
+}
+
+export function detailsUrl(guid) {
+  return `${ORIGIN}/Volunteer/Schedule/OpportunityDetails?guid=${encodeURIComponent(guid)}`;
+}
