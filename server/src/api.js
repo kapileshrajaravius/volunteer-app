@@ -47,7 +47,7 @@ export function createApi(db) {
       res.setHeader("Access-Control-Allow-Origin", origin);
       res.setHeader("Vary", "Origin");
       res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-      res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
     }
     if (req.method === "OPTIONS") return res.sendStatus(204);
     next();
@@ -139,10 +139,12 @@ export function createApi(db) {
       }));
     res.json({ ok: true, items: rows });
 
-    // Fill in any unknown activity types in the background (reads each detail
-    // page once, then it's cached). Fire-and-forget; the next load shows them.
-    const unknown = rows.filter((r) => r.flexible == null).map((r) => r.guid);
-    if (unknown.length) populateMeta(db, req.user, unknown).catch(() => {});
+    // In the background: learn the type of any unknown activity, AND re-verify
+    // the ones that still show a Sign Up button, so the button drops off once
+    // you've joined (including when you joined on MyImpactPage directly).
+    // Fire-and-forget; the next load reflects it. Capped so it stays light.
+    const refresh = rows.filter((r) => r.flexible == null || r.canSignUp === true).map((r) => r.guid);
+    if (refresh.length) populateMeta(db, req.user, refresh.slice(0, 12)).catch(() => {});
   });
 
   // Join a flexible activity. User-initiated only (the app asks first).
