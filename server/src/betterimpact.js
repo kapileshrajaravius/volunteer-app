@@ -165,35 +165,50 @@ export async function readOpportunityMeta(jar, guid) {
   return parseOpportunityDetails(page.html);
 }
 
-// Signs the user up for a flexible (unscheduled) activity, then re-reads the
-// page to confirm the Sign Up button is gone. User-initiated only.
+// Signs the user up for a flexible (unscheduled) activity. User-initiated only.
+//
+// MyImpactPage's Sign Up button hits SignupForUnscheduledShift, but it wasn't
+// obvious whether it's a GET or POST, so this tries both and decides success by
+// RE-READING the page: a real sign-up removes the Sign Up button. Whichever
+// method makes the button disappear is the one that worked; if neither does,
+// nothing was booked and it says so.
+async function attemptSignup(jar, guid, signup, method) {
+  const q = new URLSearchParams({
+    activityShiftId: signup.activityShiftId || "",
+    activityId: signup.activityId || "",
+    organizationMemberId: signup.organizationMemberId || "",
+    groupSize: signup.groupSize || "1",
+  });
+  const ref = `${DETAILS_URL}?guid=${encodeURIComponent(guid)}`;
+  try {
+    const init =
+      method === "POST"
+        ? { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Referer: ref, Origin: ORIGIN }, body: "" }
+        : { headers: { Referer: ref } };
+    await request(`${SIGNUP_URL}?${q.toString()}`, jar, init);
+  } catch {
+    // A non-200 here doesn't necessarily mean failure; the re-read below is the
+    // real test, so swallow it and check the resulting state.
+  }
+  const after = await readOpportunityMeta(jar, guid);
+  return Boolean(after && !after.signup); // signed up once the button is gone
+}
+
 export async function signUpUnscheduled(jar, guid) {
   const meta = await readOpportunityMeta(jar, guid);
   if (meta === null) return { ok: false, reason: "SESSION" };
   if (!meta.signup) return { ok: false, reason: meta.flexible ? "ALREADY" : "NOT_FLEXIBLE" };
 
-  const q = new URLSearchParams({
-    activityShiftId: meta.signup.activityShiftId || "",
-    activityId: meta.signup.activityId || "",
-    organizationMemberId: meta.signup.organizationMemberId || "",
-    groupSize: meta.signup.groupSize || "1",
-  });
-  // The Sign Up button fires $.post(data-url) with the params in the query
-  // string, so this is a POST to the same URL with an empty form body.
-  const page = await request(`${SIGNUP_URL}?${q.toString()}`, jar, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/x-www-form-urlencoded",
-      Referer: `${DETAILS_URL}?guid=${encodeURIComponent(guid)}`,
-      Origin: ORIGIN,
-    },
-    body: "",
-  });
-  if (isLoginPage(page.html)) return { ok: false, reason: "SESSION" };
-
-  // Confirm by re-reading: a successful sign-up removes the Sign Up button.
-  const after = await readOpportunityMeta(jar, guid);
-  if (after && !after.signup) return { ok: true };
+  for (const method of ["POST", "GET"]) {
+    try {
+      if (await attemptSignup(jar, guid, meta.signup, method)) {
+        console.log(`[book] signed up via ${method}`);
+        return { ok: true, method };
+      }
+    } catch {
+      /* try the other method */
+    }
+  }
   return { ok: false, reason: "UNCONFIRMED" };
 }
 
