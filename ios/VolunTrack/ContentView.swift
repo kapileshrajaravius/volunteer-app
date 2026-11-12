@@ -38,6 +38,18 @@ struct ContentView: View {
         .onOpenURL { url in
             if let t = AppTab(rawValue: url.host ?? "") { tab = t }
         }
+        .overlay(alignment: .top) {
+            if let text = model.banner {
+                Label(text, systemImage: "checkmark.circle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.3), value: model.banner)
         .sheet(item: $model.pendingEvent) { draft in
             EventEditor(draft: draft)
                 .ignoresSafeArea()

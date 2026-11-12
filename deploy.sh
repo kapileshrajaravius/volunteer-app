@@ -7,7 +7,7 @@ echo "▶ VolunTrack deploy — $(pwd)"
 # 1) Commit anything new and push to GitHub
 if [ -n "$(git status --porcelain)" ]; then
   git add -A
-  git commit -m "Book timed shifts in the app, fix shift times, one-tap calendar"
+  git commit -m "Native calendar banner; always fetch fresh app code"
   echo "✓ committed"
 else
   echo "• nothing new to commit"

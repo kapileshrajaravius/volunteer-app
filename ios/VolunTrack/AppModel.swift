@@ -12,6 +12,16 @@ final class AppModel: ObservableObject {
     @Published var accentHex: String
     @Published var labels: [String: String] = [:]
     @Published var pendingEvent: EventDraft?
+    @Published var banner: String?
+
+    /// A short native message at the top of the screen.
+    func showBanner(_ text: String) {
+        banner = text
+        Task {
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if banner == text { banner = nil }
+        }
+    }
 
     private init() {
         let d = UserDefaults.standard
@@ -98,7 +108,7 @@ final class AppModel: ObservableObject {
             // turned off, fall back to the New Event screen.
             Task {
                 if await CalendarSaver.save(draft) {
-                    WebPool.shared.toast("Added to your calendar")
+                    showBanner("Added to your calendar")
                 } else {
                     pendingEvent = draft
                 }
