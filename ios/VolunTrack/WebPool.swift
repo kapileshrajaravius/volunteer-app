@@ -32,10 +32,42 @@ final class WebPool: NSObject, WKNavigationDelegate, WKUIDelegate {
 
         var c = URLComponents(url: Self.base, resolvingAgainstBaseURL: false)!
         c.queryItems = [URLQueryItem(name: "native", value: "1"), URLQueryItem(name: "view", value: name)]
-        v.load(URLRequest(url: c.url!))
+        let request = URLRequest(url: c.url!, cachePolicy: .reloadRevalidatingCacheData)
+        whenCacheReady { v.load(request) }
 
         views[name] = v
         return v
+    }
+
+    /// Bump this when an update must throw away the web code the phone saved.
+    /// Clears only the download cache: your sign-in and settings stay.
+    private static let cacheEpoch = 2
+    private var cacheReady = false
+    private var waiting: [() -> Void] = []
+    private var clearing = false
+
+    private func whenCacheReady(_ run: @escaping () -> Void) {
+        if cacheReady { run(); return }
+        waiting.append(run)
+        if clearing { return }
+        let d = UserDefaults.standard
+        if d.integer(forKey: "vt.cacheEpoch") == Self.cacheEpoch {
+            finishCache()
+            return
+        }
+        clearing = true
+        let types: Set<String> = [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
+        WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast) { [weak self] in
+            d.set(Self.cacheEpoch, forKey: "vt.cacheEpoch")
+            self?.finishCache()
+        }
+    }
+
+    private func finishCache() {
+        cacheReady = true
+        let run = waiting
+        waiting = []
+        run.forEach { $0() }
     }
 
     /// Tell a tab it's back on screen so it refreshes.

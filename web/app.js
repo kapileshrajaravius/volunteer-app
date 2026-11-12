@@ -784,10 +784,21 @@ async function loadAlerts() {
   const items = (f.body.items || []).slice(0, 8);
   if (!items.length) feed.append(h("div", { class: "empty", text: "No alerts yet." }));
   else feed.append(h("div", { class: "card" }, items.map((a) =>
-    h("a", { class: "feed-item", href: a.url, target: "_blank", rel: "noopener" },
+    h("a", { class: "feed-item", href: a.url, onclick: (e) => { e.preventDefault(); openAlert(a); } },
       h("b", { text: a.title }), h("span", { text: `${a.body} · ${timeAgo(a.createdAt)}` })))));
   pushState();
 }
+// Tapping an alert opens that shift here; MyImpactPage only if it's gone.
+async function openAlert(a) {
+  if (!opps.length) {
+    const r = await api("/api/opportunities");
+    opps = r.body.items || [];
+  }
+  const o = opps.find((x) => x.guid === a.guid);
+  if (!o) { window.open(a.url, "_blank", "noopener"); return; }
+  openShift(o);
+}
+
 function renderAlertDays() {
   if (!alertDays) return;
   const host = $("alert-days"); host.innerHTML = "";
