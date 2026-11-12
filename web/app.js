@@ -8,6 +8,17 @@ let token = null;
 try { token = localStorage.getItem(TOKEN_KEY); } catch {}
 
 const $ = (id) => document.getElementById(id);
+
+// Running inside the VolunTrack iPhone app? It hosts this page in a web view,
+// draws its own tab bar, and takes messages for the Live Activity, calendar and icon.
+const NATIVE = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.voluntrack);
+const toNative = (msg) => { try { window.webkit.messageHandlers.voluntrack.postMessage(msg); } catch {} };
+let INITIAL_VIEW = "open";
+try {
+  const v = new URLSearchParams(location.search).get("view");
+  if (["open", "shifts", "hours", "alerts"].includes(v)) INITIAL_VIEW = v;
+} catch {}
+if (NATIVE) document.documentElement.classList.add("native");
 const store = {
   get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch {} },
@@ -100,6 +111,7 @@ function applyTheme(rerender = true) {
       onclick: () => { store.set("voluntrack.accent." + t, c); applyTheme(); },
     }));
   }
+  if (NATIVE) toNative({ type: "theme", theme: t, accent: accent(), labels: LABELS[t] });
   if (rerender && current) render(current);
 }
 document.querySelectorAll("[data-theme-pick]").forEach((b) =>
@@ -149,8 +161,9 @@ async function enterApp() {
   $("app").classList.remove("hidden");
   let opp = null;
   try { opp = new URLSearchParams(location.search).get("opp"); } catch {}
-  if (opp) history.replaceState(null, "", location.pathname);
-  go("open");
+  if (opp) history.replaceState(null, "", location.pathname + (NATIVE ? location.search.replace(/[?&]opp=[^&]*/, "") : ""));
+  go(opp ? "open" : INITIAL_VIEW);
+  if (NATIVE) syncNative();
   if (opp) focusOpp(opp);
   const r = await api("/api/me");
   if (r.status === 401) return logout();
@@ -174,6 +187,7 @@ async function focusOpp(guid) {
 }
 function logout() {
   setToken(null); closeSheet();
+  if (NATIVE) toNative({ type: "shifts", items: [] });
   $("app").classList.add("hidden");
   $("gate").classList.remove("hidden");
 }
@@ -409,6 +423,7 @@ async function loadShifts() {
   if (status === 401) return logout();
   booked = (data.items || []).map((s) => ({ ...s, cal: calDates(s) }));
   booked.sort((a, b) => (a.cal ? a.cal.start : Infinity) - (b.cal ? b.cal.start : Infinity));
+  sendShiftsToNative();
   renderShifts();
 }
 function renderShifts() {
@@ -524,6 +539,10 @@ function googleCalUrl(s, c) {
 }
 const icsEsc = (t) => String(t || "").replace(/([,;\\])/g, "\\$1").replace(/\n/g, "\\n");
 function downloadIcs(s, c) {
+  if (NATIVE) {
+    return toNative({ type: "addEvent", title: s.activity || "Volunteer shift", location: s.org || "",
+      start: c.start.toISOString(), end: (c.end || new Date(c.start.getTime() + 864e5)).toISOString(), allDay: !!c.allDay });
+  }
   const when = c.allDay
     ? `DTSTART;VALUE=DATE:${calDay(c.start)}\r\nDTEND;VALUE=DATE:${calDay(new Date(c.start.getTime() + 864e5))}`
     : `DTSTART:${calStamp(c.start)}\r\nDTEND:${calStamp(c.end)}`;
@@ -802,8 +821,33 @@ function timeAgo(iso) {
   return `${Math.floor(s / 86400)} days ago`;
 }
 
+// ---------- iPhone app hooks ----------
+// Timed shifts go to the app for the Lock Screen countdown and reminders.
+function sendShiftsToNative() {
+  if (!NATIVE) return;
+  const items = booked.filter((s) => s.cal && !s.cal.allDay).map((s) => ({
+    name: s.activity, org: s.org || "", start: s.cal.start.toISOString(), end: s.cal.end.toISOString(),
+  }));
+  toNative({ type: "shifts", items });
+}
+async function syncNative() {
+  const { status, body } = await api("/api/schedule");
+  if (status !== 200) return;
+  booked = (body.items || []).map((s) => ({ ...s, cal: calDates(s) }));
+  sendShiftsToNative();
+}
+// Called by the app when a tab comes back on screen: pick up a sign-in or
+// theme change made in another tab, and refresh the data.
+window.vtResume = () => {
+  try { token = localStorage.getItem(TOKEN_KEY); } catch {}
+  applyTheme(false);
+  if (!token) { if (!$("app").classList.contains("hidden")) logout(); return; }
+  if ($("app").classList.contains("hidden")) enterApp();
+  else if (current) load(current);
+};
+
 // ---------- start ----------
 applyTheme(false);
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if (!NATIVE && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 if (token) enterApp();
 else $("gate").classList.remove("hidden");

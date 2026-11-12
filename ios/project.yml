@@ -1,0 +1,70 @@
+# VolunTrack iPhone app (personal build). Generate the Xcode project with:
+#   brew install xcodegen   (once)
+#   xcodegen                (in this folder)
+name: VolunTrack
+options:
+  bundleIdPrefix: com.kapilesh
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  VolunTrack:
+    type: application
+    platform: iOS
+    sources:
+      - VolunTrack
+      - Shared
+    info:
+      path: VolunTrack/Info.plist
+      properties:
+        CFBundleDisplayName: VolunTrack
+        NSSupportsLiveActivities: true
+        NSCalendarsWriteOnlyAccessUsageDescription: VolunTrack adds your booked shifts to your calendar when you ask it to.
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        ITSAppUsesNonExemptEncryption: false
+        CFBundleURLTypes:
+          - CFBundleURLName: com.kapilesh.voluntrack
+            CFBundleURLSchemes:
+              - voluntrack
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kapilesh.voluntrack
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon-Ink AppIcon-Departures"
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
+    entitlements:
+      path: VolunTrack/VolunTrack.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.kapilesh.voluntrack
+    dependencies:
+      - target: VolunTrackWidget
+  VolunTrackWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - VolunTrackWidget
+      - Shared
+    info:
+      path: VolunTrackWidget/Info.plist
+      properties:
+        CFBundleDisplayName: VolunTrack
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: VolunTrackWidget/VolunTrackWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.kapilesh.voluntrack
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kapilesh.voluntrack.widget

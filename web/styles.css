@@ -434,3 +434,9 @@ a { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   .live, [data-theme="departures"] .st.new .dot, .sheet, .flash { animation: none; }
 }
+
+/* ---------- inside the iPhone app ---------- */
+.native-only { display: none; }
+.native .native-only { display: block; margin-top: 18px; }
+.native #push-section, .native .tabbar { display: none; }
+.native .app { padding-bottom: 110px; }
