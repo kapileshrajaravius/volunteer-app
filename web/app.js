@@ -356,8 +356,8 @@ function openShift(o) {
     actions.append(h("div", { class: "confirm" }, svg(ICON.check), "You've joined this one."),
       h("a", { class: "btn block", href: o.url, target: "_blank", rel: "noopener", style: "display:flex;align-items:center;justify-content:center;text-decoration:none", text: "Open on MyImpactPage" }));
   } else {
-    actions.append(h("a", { class: "btn primary block", href: o.url, target: "_blank", rel: "noopener", style: "display:flex;align-items:center;justify-content:center;text-decoration:none", text: "Pick a time on MyImpactPage" }),
-      h("p", { class: "fine", text: "Shifts with set times are booked on MyImpactPage for now." }));
+    actions.append(h("div", { class: "empty", text: "Loading times…" }));
+    loadSlots(o, actions);
   }
 
   const plain = h("div", { class: "card facts plain" },
@@ -388,6 +388,83 @@ function openShift(o) {
     plain, pass, actions,
   );
 }
+// Scheduled activity: list its time slots and book one right here.
+async function loadSlots(o, host) {
+  const { status, body } = await api("/api/slots?guid=" + encodeURIComponent(o.guid));
+  if (status === 401) return logout();
+  host.innerHTML = "";
+  const today = startOfDay(new Date());
+  const slots = (body.slots || [])
+    .map((sl) => {
+      const day = parseDate(sl.date);
+      const start = withTime(day, sl.start);
+      const end = withTime(day, sl.end);
+      return { ...sl, day, start, end: end && start && end > start ? end : start ? new Date(start.getTime() + 3600e3) : null };
+    })
+    .filter((sl) => sl.day && sl.day >= today)
+    .slice(0, 40);
+  const mipLink = h("a", { class: "fine", href: o.url, target: "_blank", rel: "noopener", style: "display:block;text-align:center", text: "Open on MyImpactPage" });
+  if (status !== 200 || !slots.length) {
+    host.append(h("div", { class: "empty", text: status === 200 ? "No upcoming times listed." : "Couldn't load the times. Try again in a minute." }), mipLink);
+    return;
+  }
+  let picked = slots.find((sl) => sl.state === "open") || null;
+  const list = h("div", { class: "slots", role: "radiogroup", "aria-label": "Pick a time" });
+  const btn = h("button", { class: "btn primary block" });
+  const label = (sl) => `${sl.day.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })} · ${sl.start ? fmtTime(sl.start) : ""}`;
+  const draw = () => {
+    list.innerHTML = "";
+    for (const sl of slots) {
+      const on = picked === sl;
+      const note = sl.state === "full" ? "Full" : sl.state === "booked" ? "You're on it" : sl.state === "open" ? openingsText(sl.openings) : "Not open";
+      list.append(h("button", {
+        class: "slot" + (on ? " on" : "") + (sl.state !== "open" ? " off" : ""),
+        role: "radio", "aria-checked": String(on), disabled: sl.state !== "open",
+        onclick: () => { picked = sl; btn.dataset.armed = ""; draw(); },
+      },
+        h("span", { class: "radio" }),
+        h("span", { class: "when" },
+          h("b", { text: sl.day.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) }),
+          h("span", { text: [sl.start && fmtTime(sl.start), sl.end && fmtTime(sl.end)].filter(Boolean).join(" – ") })),
+        h("span", { class: "note", text: note })));
+    }
+    btn.disabled = !picked;
+    btn.textContent = !picked ? "No open times" : btn.dataset.armed === "1" ? "Tap again to confirm" : (dep() ? "Board the " : "Sign up for ") + label(picked);
+  };
+  btn.addEventListener("click", async () => {
+    if (!picked) return;
+    if (btn.dataset.armed !== "1") { btn.dataset.armed = "1"; draw(); return; }
+    btn.disabled = true; btn.textContent = "Signing up…";
+    const r = await api("/api/book-shift", { method: "POST", body: JSON.stringify({ guid: o.guid, shiftId: picked.id }) });
+    if (r.status === 401) return logout();
+    if (r.status === 200 && r.body.ok) {
+      const shift = { activity: nameOf(o), org: o.org || "", date: picked.date };
+      const cal = { allDay: false, start: picked.start, end: picked.end };
+      host.innerHTML = "";
+      host.append(
+        h("div", { class: "confirm" }, svg(ICON.check), (dep() ? "You're on board · " : "You're signed up · ") + label(picked)),
+        h("div", { class: "btn-row" },
+          h("button", { class: "btn", text: NATIVE ? "Add to Calendar" : "Apple Calendar", onclick: () => downloadIcs(shift, cal) }),
+          h("button", { class: "btn", text: "Google Calendar", onclick: () => window.open(googleCalUrl(shift, cal), "_blank", "noopener") })));
+      if (current === "shifts") loadShifts(); else if (NATIVE) syncNative();
+    } else {
+      btn.dataset.armed = ""; draw();
+      toast(r.body.error || "Couldn't sign up. Try on MyImpactPage.");
+      if (r.body.reason === "FULL" || r.body.reason === "ALREADY") loadSlots(o, host);
+    }
+  });
+  draw();
+  host.append(h("p", { class: "section-label", text: "Pick a time" }), list, h("div", { class: "sheet-actions" }, btn,
+    h("p", { class: "fine", text: "This signs you up on MyImpactPage." })), mipLink);
+}
+const fmtTime = (d) => d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+function openingsText(s) {
+  const m = String(s || "").match(/(\d+)\s*\/\s*(\d+)/);
+  if (!m) return "Open";
+  const n = Number(m[1]);
+  return n === 1 ? "1 spot left" : `${n} spots left`;
+}
+
 async function signUp(o, btn, actions) {
   if (btn.dataset.armed !== "1") {
     btn.dataset.armed = "1"; btn.textContent = "Tap again to confirm"; return;
@@ -513,13 +590,12 @@ document.addEventListener("click", () => document.querySelectorAll(".cal-menu").
 // ---------- calendar export ----------
 function calDates(s) {
   if (!s.date || s.date === "Flexible Schedule") return null;
-  const start = new Date(`${s.date} ${s.start || ""}`.trim());
-  if (isNaN(start)) {
-    const dayOnly = parseDate(s.date) || new Date(s.date);
-    return isNaN(dayOnly) ? null : { allDay: true, start: dayOnly };
-  }
-  let end = s.end ? new Date(`${s.date} ${s.end}`.trim()) : null;
-  if (!end || isNaN(end) || end <= start) end = new Date(start.getTime() + 60 * 60 * 1000);
+  const day = parseDate(s.date);
+  if (!day) return null;
+  const start = withTime(day, s.start);
+  if (!start) return { allDay: true, start: day };
+  let end = withTime(day, s.end);
+  if (!end || end <= start) end = new Date(start.getTime() + 60 * 60 * 1000);
   return { allDay: false, start, end };
 }
 const pad = (n) => String(n).padStart(2, "0");
@@ -786,14 +862,28 @@ function b64ToU8(base64) {
 
 // ---------- helpers ----------
 // MyImpactPage dates are M/D/YYYY; date inputs are YYYY-MM-DD.
+// Handles "11/21/2026", "Sat 11/21/2026", "Wednesday, November 11, 2026"
+// and "2026-11-21" without relying on the browser's date parser (Safari's is strict).
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 function parseDate(s) {
   if (!s) return null;
-  let m = String(s).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  const str = String(s);
+  let m = str.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
   if (m) return new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2]));
-  m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  m = str.match(/(\d{4})-(\d{2})-(\d{2})/);
   if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  const d = new Date(s);
-  return isNaN(d) ? null : d;
+  m = str.match(/([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})/);
+  if (m && MONTHS.includes(m[1].toLowerCase())) return new Date(Number(m[3]), MONTHS.indexOf(m[1].toLowerCase()), Number(m[2]));
+  return null;
+}
+// "3:00 PM" on a given day -> that moment. null if there's no time.
+function withTime(day, t) {
+  const m = String(t || "").match(/(\d{1,2}):(\d{2})\s*([AaPp])?/);
+  if (!day || !m) return null;
+  let hr = Number(m[1]) % 12;
+  if (m[3] && m[3].toLowerCase() === "p") hr += 12;
+  if (!m[3] && Number(m[1]) === 12) hr = 12;
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), hr, Number(m[2]));
 }
 function fmtShort(s) {
   const d = parseDate(s);
@@ -836,6 +926,7 @@ async function syncNative() {
   booked = (body.items || []).map((s) => ({ ...s, cal: calDates(s) }));
   sendShiftsToNative();
 }
+window.vtToast = (msg) => toast(msg);
 // Called by the app when a tab comes back on screen: pick up a sign-in or
 // theme change made in another tab, and refresh the data.
 window.vtResume = () => {

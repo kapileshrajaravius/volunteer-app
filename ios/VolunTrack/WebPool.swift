@@ -43,6 +43,14 @@ final class WebPool: NSObject, WKNavigationDelegate, WKUIDelegate {
         views[name]?.evaluateJavaScript("window.vtResume && window.vtResume()")
     }
 
+    /// Show a short message at the bottom of the visible page.
+    func toast(_ message: String) {
+        let safe = message.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "'", with: "\\'")
+        for v in views.values {
+            v.evaluateJavaScript("window.vtToast && window.vtToast('\(safe)')")
+        }
+    }
+
     func resumeAll() {
         for name in views.keys { resume(name) }
     }

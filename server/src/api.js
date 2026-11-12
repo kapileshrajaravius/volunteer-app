@@ -2,7 +2,7 @@
 // Never log request bodies: they can contain a password.
 
 import express from "express";
-import { BIError, detailsUrl, readHours, readList, readOpportunityMeta, readSchedule, signIn, signUpUnscheduled } from "./betterimpact.js";
+import { BIError, detailsUrl, readHours, readList, readOpportunityMeta, readSchedule, readShiftSlots, signIn, signUpForShift, signUpUnscheduled } from "./betterimpact.js";
 import { encryptSecret, hashToken, newSessionToken } from "./crypto.js";
 import { applyList, forgetSession, populateMeta, rememberSession, withSession } from "./checker.js";
 import { publicKey, sendToUser } from "./push.js";
@@ -167,6 +167,46 @@ export function createApi(db) {
       const msg = {
         ALREADY: "You're already signed up for this one.",
         NOT_FLEXIBLE: "This activity uses scheduled shifts — book it on MyImpactPage.",
+        UNCONFIRMED: "Couldn't confirm the sign-up. Check MyImpactPage.",
+      }[result.reason] || "Couldn't sign up.";
+      return res.status(409).json({ ok: false, error: msg, reason: result.reason });
+    } catch (err) {
+      const code = err instanceof BIError ? err.code : "UNREACHABLE";
+      fail(res, 502, code === "BAD_CREDENTIALS" ? "UNAUTHORIZED" : "UNREACHABLE");
+    }
+  });
+
+  // The time slots of a scheduled activity, for booking in the app.
+  // The sign-up IDs stay on the server; the app only sees each slot's id.
+  app.get("/api/slots", auth, async (req, res) => {
+    const guid = typeof req.query.guid === "string" ? req.query.guid : "";
+    if (!guid) return res.status(400).json({ ok: false, error: "Missing activity." });
+    try {
+      const data = await withSession(req.user, (jar) => readShiftSlots(jar, guid));
+      res.json({
+        ok: true,
+        flexible: data.flexible,
+        slots: data.slots.map(({ signup, ...s }) => s),
+      });
+    } catch (err) {
+      const code = err instanceof BIError ? err.code : "UNREACHABLE";
+      fail(res, 502, code === "BAD_CREDENTIALS" ? "UNAUTHORIZED" : "UNREACHABLE");
+    }
+  });
+
+  // Book one time slot. User-initiated only (the app asks you to confirm).
+  app.post("/api/book-shift", auth, async (req, res) => {
+    const guid = typeof req.body?.guid === "string" ? req.body.guid : "";
+    const shiftId = typeof req.body?.shiftId === "string" ? req.body.shiftId : "";
+    if (!guid || !/^\d+$/.test(shiftId)) return res.status(400).json({ ok: false, error: "Missing shift." });
+    try {
+      const result = await withSession(req.user, (jar) => signUpForShift(jar, guid, shiftId).then((r) => (r.reason === "SESSION" ? null : r)));
+      if (result.ok) return res.json({ ok: true, slot: result.slot });
+      const msg = {
+        ALREADY: "You're already signed up for this shift.",
+        FULL: "That shift just filled up.",
+        NO_SLOT: "That shift isn't listed anymore.",
+        UNAVAILABLE: "That shift can't be booked right now.",
         UNCONFIRMED: "Couldn't confirm the sign-up. Check MyImpactPage.",
       }[result.reason] || "Couldn't sign up.";
       return res.status(409).json({ ok: false, error: msg, reason: result.reason });

@@ -88,12 +88,21 @@ final class AppModel: ObservableObject {
             iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             guard let s = body["start"] as? String, let start = iso.date(from: s) else { return }
             let end = (body["end"] as? String).flatMap { iso.date(from: $0) } ?? start.addingTimeInterval(3600)
-            pendingEvent = EventDraft(
+            let draft = EventDraft(
                 title: body["title"] as? String ?? "Volunteer shift",
                 location: body["location"] as? String ?? "",
                 start: start, end: end,
                 allDay: body["allDay"] as? Bool ?? false
             )
+            // One tap: save straight to the calendar. If calendar access is
+            // turned off, fall back to the New Event screen.
+            Task {
+                if await CalendarSaver.save(draft) {
+                    WebPool.shared.toast("Added to your calendar")
+                } else {
+                    pendingEvent = draft
+                }
+            }
 
         default:
             break

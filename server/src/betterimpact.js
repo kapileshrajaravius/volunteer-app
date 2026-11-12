@@ -17,6 +17,7 @@ import {
   parseOpportunities,
   parseOpportunityDetails,
   parseSchedule,
+  parseShiftSlots,
   verificationToken,
 } from "./parse.js";
 
@@ -207,6 +208,55 @@ export async function signUpUnscheduled(jar, guid) {
       }
     } catch {
       /* try the other method */
+    }
+  }
+  return { ok: false, reason: "UNCONFIRMED" };
+}
+
+// ---------- shifts with set times ----------
+const SHIFT_SIGNUP_URL = `${ORIGIN}/Volunteer/Schedule/SignupForShift`;
+
+// The time slots of an activity. null = session expired.
+export async function readShiftSlots(jar, guid) {
+  const page = await request(`${DETAILS_URL}?guid=${encodeURIComponent(guid)}`, jar, { headers: { Referer: LIST_URL } });
+  if (isLoginPage(page.html)) return null;
+  const meta = parseOpportunityDetails(page.html);
+  return { flexible: meta.flexible, slots: meta.flexible ? [] : parseShiftSlots(page.html) };
+}
+
+// Signs the user up for one time slot. User-initiated only.
+// Same rule as the flexible sign-up: try POST then GET, and only call it a
+// success when a fresh read of the page shows that slot no longer offers Sign Up.
+export async function signUpForShift(jar, guid, shiftId) {
+  const before = await readShiftSlots(jar, guid);
+  if (before === null) return { ok: false, reason: "SESSION" };
+  const slot = before.slots.find((s) => s.id === String(shiftId));
+  if (!slot) return { ok: false, reason: "NO_SLOT" };
+  if (slot.state === "booked") return { ok: false, reason: "ALREADY" };
+  if (!slot.signup) return { ok: false, reason: slot.state === "full" ? "FULL" : "UNAVAILABLE" };
+
+  const q = new URLSearchParams({
+    activityShiftId: slot.signup.activityShiftId || "",
+    activityId: slot.signup.activityId || "",
+    organizationMemberId: slot.signup.organizationMemberId || "",
+    groupSize: slot.signup.groupSize || "1",
+  });
+  const ref = `${DETAILS_URL}?guid=${encodeURIComponent(guid)}`;
+  for (const method of ["POST", "GET"]) {
+    try {
+      const init =
+        method === "POST"
+          ? { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Referer: ref, Origin: ORIGIN }, body: "" }
+          : { headers: { Referer: ref } };
+      await request(`${SHIFT_SIGNUP_URL}?${q.toString()}`, jar, init);
+    } catch {
+      /* the re-read below decides */
+    }
+    const after = await readShiftSlots(jar, guid);
+    const now = after && after.slots.find((s) => s.id === String(shiftId));
+    if (after && (!now || !now.signup)) {
+      console.log(`[book-shift] signed up via ${method}`);
+      return { ok: true, method, slot: { date: slot.date, start: slot.start, end: slot.end } };
     }
   }
   return { ok: false, reason: "UNCONFIRMED" };

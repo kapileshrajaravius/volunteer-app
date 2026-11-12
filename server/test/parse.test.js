@@ -36,13 +36,15 @@ test("an empty list is still recognized as the list page", () => {
   assert.equal(isOpportunityPage("<html><body>Something else</body></html>"), false);
 });
 
-import { parseSchedule, parseHours, isSchedulePage, isHoursPage } from "../src/parse.js";
+import { parseSchedule, parseHours, parseShiftSlots, isSchedulePage, isHoursPage } from "../src/parse.js";
 
+// Shaped like the real page: 6 headers, but each row has an extra blank cell
+// before the date, and the date/start/end cells carry "dateOrTimeColumn".
 const schedulePage = `<html><body><table class="fancy">
-<thead><tr><th>Organization</th><th>Activity</th><th></th><th>Date</th><th>Start</th><th>End</th><th>Actions</th></tr></thead>
+<thead><tr><th>ORGANIZATION</th><th>ACTIVITY</th><th class="right">DATE</th><th class="right">START</th><th class="right">END</th><th>ACTIONS</th></tr></thead>
 <tbody>
-<tr><td>Natural Resources</td><td>Self-Managed - Adopt-a-Park</td><td></td><td>Flexible Schedule</td><td></td><td></td><td></td></tr>
-<tr><td>Frisco Public Library</td><td>Story Time Helper</td><td></td><td>11/5/2026</td><td>9:00 AM</td><td>10:00 AM</td><td>View</td></tr>
+<tr><td>Natural Resources</td><td>Self-Managed - Adopt-a-Park</td><td></td><td>Flexible Schedule</td><td></td><td></td><td></td><td></td></tr>
+<tr><td>Frisco Public Library</td><td>Program Assistance</td><td></td><td class="dateOrTimeColumn">Sat 11/21/2026</td><td class="dateOrTimeColumn">3:00 PM</td><td class="dateOrTimeColumn">5:00 PM</td><td>Remove</td><td></td><td class="checkboxColumn"></td></tr>
 </tbody></table></body></html>`;
 
 const hoursPage = `<html><body><table class="fancy">
@@ -57,7 +59,26 @@ test("parses the schedule (booked, not done yet)", () => {
   const items = parseSchedule(schedulePage);
   assert.equal(items.length, 2);
   assert.deepEqual(items[0], { org: "Natural Resources", activity: "Self-Managed - Adopt-a-Park", date: "Flexible Schedule", start: null, end: null });
-  assert.equal(items[1].start, "9:00 AM");
+  assert.deepEqual(items[1], { org: "Frisco Public Library", activity: "Program Assistance", date: "Sat 11/21/2026", start: "3:00 PM", end: "5:00 PM" });
+});
+
+const slotsPage = `<html><body><table class="fancy">
+<thead><tr><th>DATE</th><th>START</th><th>END</th><th>OVERLAP</th><th>OPENINGS</th><th>ACTIONS</th></tr></thead>
+<tbody>
+<tr data-id="501"><td class="dateTd">Wednesday, November 11, 2026</td><td class="right startTimeTd">10:00 AM</td><td class="right endTimeTd">2:00 PM</td><td class="center"></td><td class="openingsCell center">0 / 1</td><td class="actionCell">Full</td><td class="checkboxColumn checkboxCell"></td></tr>
+<tr data-id="502"><td class="dateTd">Wednesday, November 11, 2026</td><td class="right startTimeTd">2:00 PM</td><td class="right endTimeTd">5:00 PM</td><td class="center"></td><td class="openingsCell center">1 / 1</td><td class="actionCell"><button type="button" class="signupButton green" data-shift-id="502" data-url="/Volunteer/Schedule/SignupForShift?activityShiftId=502&amp;activityId=77&amp;organizationMemberId=333&amp;groupSize=1">Sign Up</button></td><td class="checkboxColumn checkboxCell"><input type="checkbox" name="activityShiftIds" value="502"></td></tr>
+<tr data-id="503"><td class="dateTd">Thursday, November 12, 2026</td><td class="right startTimeTd">10:00 AM</td><td class="right endTimeTd">2:00 PM</td><td class="center"></td><td class="openingsCell center">0 / 1</td><td class="actionCell">Remove</td><td class="checkboxColumn checkboxCell"></td></tr>
+</tbody></table></body></html>`;
+
+test("parses a scheduled activity's time slots", () => {
+  const slots = parseShiftSlots(slotsPage);
+  assert.equal(slots.length, 3);
+  assert.equal(slots[0].state, "full");
+  assert.equal(slots[1].state, "open");
+  assert.equal(slots[1].id, "502");
+  assert.deepEqual(slots[1].signup, { activityShiftId: "502", activityId: "77", organizationMemberId: "333", groupSize: "1" });
+  assert.equal(slots[1].start, "2:00 PM");
+  assert.equal(slots[2].state, "booked");
 });
 
 test("parses hours and separates approved from pending", () => {

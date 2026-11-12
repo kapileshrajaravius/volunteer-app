@@ -132,24 +132,79 @@ function readFancyTable(html, columns) {
 }
 
 // Schedule page: shifts you've signed up for but haven't done yet.
+//
+// The rows carry an extra blank cell before the date, so the cells don't line
+// up with the headers. The date, start and end cells are marked with the class
+// "dateOrTimeColumn", so those are read directly, in order. A flexible row has
+// "Flexible Schedule" instead.
 export function parseSchedule(html) {
-  const rows = readFancyTable(html, {
-    org: "Organization",
-    activity: "Activity",
-    date: "Date",
-    start: "Start",
-    end: "End",
+  const $ = cheerio.load(html);
+  const table = $("table.fancy").first();
+  if (!table.length) return [];
+  const out = [];
+  table.find("tbody tr").each((_, tr) => {
+    const tds = $(tr).find("td").toArray();
+    if (tds.length < 3) return;
+    const text = (td) => $(td).text().replace(/\s+/g, " ").trim();
+    const org = text(tds[0]);
+    const activity = text(tds[1]);
+    if (!activity) return;
+    const timed = $(tr).find("td.dateOrTimeColumn").toArray().map(text);
+    const flexible = !timed.some(Boolean) && tds.some((td) => /flexible schedule/i.test(text(td)));
+    out.push({
+      org: org || null,
+      activity,
+      date: flexible ? "Flexible Schedule" : timed[0] || null,
+      start: flexible ? null : timed[1] || null,
+      end: flexible ? null : timed[2] || null,
+    });
   });
-  if (!rows) return [];
-  return rows
-    .filter((r) => r.activity)
-    .map((r) => ({
-      org: r.org || null,
-      activity: r.activity,
-      date: r.date || null, // can be an actual date or "Flexible Schedule"
-      start: r.start || null,
-      end: r.end || null,
-    }));
+  return out;
+}
+
+// A scheduled activity's detail page lists its shifts (time slots): one row
+// each, with date, start, end, openings and either a Sign Up button (whose
+// data-url is SignupForShift?activityShiftId=…&activityId=…&organizationMemberId=…&groupSize=1),
+// "Full", or a way to withdraw when you're already on it.
+export function parseShiftSlots(html) {
+  const $ = cheerio.load(html);
+  const slots = [];
+  $("table.fancy tbody tr").each((_, tr) => {
+    const row = $(tr);
+    const cell = (cls) => row.find(`td.${cls}`).first().text().replace(/\s+/g, " ").trim();
+    const date = cell("dateTd");
+    if (!date) return;
+    const btn = row.find("button.signupButton[data-url]").first();
+    let signup = null;
+    if (btn.length) {
+      const u = btn.attr("data-url") || "";
+      if (/SignupForShift/i.test(u) && !/Unscheduled/i.test(u)) {
+        const q = new URLSearchParams(u.split("?")[1] || "");
+        signup = {
+          activityShiftId: q.get("activityShiftId"),
+          activityId: q.get("activityId"),
+          organizationMemberId: q.get("organizationMemberId"),
+          groupSize: q.get("groupSize") || "1",
+        };
+      }
+    }
+    const action = row.find("td.actionCell").text().replace(/\s+/g, " ").trim().toLowerCase();
+    const id = (signup && signup.activityShiftId) || btn.attr("data-shift-id") || row.attr("data-id") || null;
+    let state = "unavailable";
+    if (signup) state = "open";
+    else if (/full/.test(action)) state = "full";
+    else if (/remove|withdraw|cancel|signed/.test(action)) state = "booked";
+    slots.push({
+      id: id ? String(id) : null,
+      date,
+      start: cell("startTimeTd") || null,
+      end: cell("endTimeTd") || null,
+      openings: cell("openingsCell") || null,
+      state,
+      signup,
+    });
+  });
+  return slots;
 }
 
 export function isSchedulePage(html) {

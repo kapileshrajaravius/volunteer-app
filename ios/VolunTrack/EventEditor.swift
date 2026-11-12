@@ -38,3 +38,37 @@ struct EventEditor: UIViewControllerRepresentable {
         }
     }
 }
+
+/// Saves a shift straight into the default calendar, with a reminder an hour
+/// before. Asks once for permission to add events (it can't read your calendar).
+enum CalendarSaver {
+    @MainActor
+    static func save(_ draft: EventDraft) async -> Bool {
+        let store = EKEventStore()
+        let granted: Bool
+        do {
+            granted = try await store.requestWriteOnlyAccessToEvents()
+        } catch {
+            granted = false
+        }
+        guard granted, let calendar = store.defaultCalendarForNewEvents else { return false }
+
+        let event = EKEvent(eventStore: store)
+        event.calendar = calendar
+        event.title = draft.title
+        event.location = draft.location.isEmpty ? nil : draft.location
+        event.startDate = draft.start
+        event.endDate = draft.end
+        event.isAllDay = draft.allDay
+        event.notes = "Volunteer shift booked through VolunTrack."
+        if !draft.allDay {
+            event.addAlarm(EKAlarm(relativeOffset: -3600))
+        }
+        do {
+            try store.save(event, span: .thisEvent)
+            return true
+        } catch {
+            return false
+        }
+    }
+}
