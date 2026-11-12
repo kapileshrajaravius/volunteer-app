@@ -19,7 +19,32 @@ export function openDb(file = process.env.DB_FILE || "./data/app.db") {
       password_iv TEXT NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       last_checked_at TEXT,
-      disconnected_at TEXT                   -- set when the saved login stops working
+      disconnected_at TEXT,                  -- set when the saved login stops working
+      tz TEXT                                -- IANA timezone, for "which day is it"
+    );
+
+    -- Per weekday alert level: how loud notifications are on each day of week.
+    --   push   = re-alert every check until the shift is gone; tap -> MyImpactPage
+    --   normal = one alert; tap -> opens the app
+    --   none   = no phone alert (still recorded in the in-app feed)
+    -- Absence of a row means the default, 'normal'.
+    CREATE TABLE IF NOT EXISTS notify_schedule (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      dow INTEGER NOT NULL,                  -- 0 = Sunday .. 6 = Saturday
+      level TEXT NOT NULL DEFAULT 'normal',  -- 'push' | 'normal' | 'none'
+      PRIMARY KEY (user_id, dow)
+    );
+
+    -- Opportunities a push-day alert is still nagging about, until they're gone.
+    CREATE TABLE IF NOT EXISTS nag (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      guid TEXT NOT NULL,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      count INTEGER NOT NULL DEFAULT 0,      -- how many times re-alerted
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      last_pushed_at TEXT,
+      PRIMARY KEY (user_id, guid)
     );
 
     CREATE TABLE IF NOT EXISTS sessions (
@@ -81,5 +106,14 @@ export function openDb(file = process.env.DB_FILE || "./data/app.db") {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);
+
+  // Migration for databases created before the tz column existed.
+  try {
+    const cols = db.prepare("PRAGMA table_info(users)").all();
+    if (!cols.some((c) => c.name === "tz")) db.exec("ALTER TABLE users ADD COLUMN tz TEXT");
+  } catch {
+    /* fresh DBs already have it */
+  }
+
   return db;
 }

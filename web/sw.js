@@ -1,5 +1,8 @@
-// Service worker: receives push messages and shows notifications, and opens
-// the opportunity when one is tapped.
+// Service worker: receives push messages, shows notifications, and opens the
+// right place when one is tapped.
+//
+//   push-day alerts   -> url is a MyImpactPage opportunity page (grab it fast)
+//   normal-day alerts -> url is this app (opens/focuses the installed app)
 
 self.addEventListener("push", (event) => {
   let data = {};
@@ -9,6 +12,9 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(title, {
       body: data.body || "",
       tag: data.tag || undefined,
+      // renotify makes the phone buzz again even when it replaces an alert with
+      // the same tag — that's how a "push" day keeps nudging until it's gone.
+      renotify: Boolean(data.renotify),
       data: { url: data.url || "/" },
       badge: "icon-192.png",
       icon: "icon-192.png",
@@ -19,12 +25,27 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = event.notification.data?.url || "/";
-  event.waitUntil(
-    clients.matchAll({ type: "window", includeUncontrolled: true }).then((wins) => {
+  event.waitUntil((async () => {
+    let targetOrigin = null;
+    try { targetOrigin = new URL(url, self.location.origin).origin; } catch {}
+    const wins = await clients.matchAll({ type: "window", includeUncontrolled: true });
+
+    // A same-origin target (a "normal" alert) opens the app itself: focus an
+    // already-open app window and point it at the opportunity, else open one.
+    if (targetOrigin === self.location.origin) {
       for (const w of wins) {
-        if (w.url.includes(url) && "focus" in w) return w.focus();
+        try {
+          if (new URL(w.url).origin === self.location.origin) {
+            await w.focus();
+            if ("navigate" in w) { try { await w.navigate(url); } catch {} }
+            return;
+          }
+        } catch {}
       }
       return clients.openWindow(url);
-    }),
-  );
+    }
+
+    // An external target (a "push" alert -> MyImpactPage) just opens there.
+    return clients.openWindow(url);
+  })());
 });

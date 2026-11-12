@@ -1,186 +1,136 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="everyday">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>VolunTrack</title>
-  <meta name="theme-color" content="#0e0b09">
+  <meta name="theme-color" content="#F4F3EF">
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="icon" type="image/png" href="icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Hanken+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="glow"></div>
 
-  <!-- ===== Logged out ===== -->
-  <section id="gate" class="gate">
-    <div class="gate-card glass">
-      <div class="logo"><span class="logo-mark">VT</span><span class="logo-word">VolunTrack</span></div>
-      <h1>Catch the shift before it's gone.</h1>
-      <p class="gate-sub">Connect your MyImpactPage once. Shift Watch keeps an eye on it and pings your phone the second a new opportunity opens, plus it keeps your booked shifts and approved hours in one place.</p>
+  <!-- ===== Signed out ===== -->
+  <section id="gate" class="gate hidden">
+    <div class="gate-card">
+      <div class="brand"><svg class="hg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3H18M6 21H18M7.5 3C7.5 7 10.5 9.5 12 12 10.5 14.5 7.5 17 7.5 21M16.5 3C16.5 7 13.5 9.5 12 12 13.5 14.5 16.5 17 16.5 21"/></svg><span>VolunTrack</span></div>
+      <h1>Get the shift before it's gone.</h1>
+      <p class="lede">Sign in with your MyImpactPage login. VolunTrack checks it every few minutes and alerts your phone when a new shift opens. Your booked shifts and hours are here too.</p>
       <form id="connect-form" autocomplete="off">
-        <label>Username<input id="u" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
-        <label>Password<input id="p" type="password" required></label>
+        <label class="field"><span>MyImpactPage username</span><input id="u" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
+        <label class="field"><span>Password</span><input id="p" type="password" required></label>
         <p id="connect-error" class="err" role="alert"></p>
-        <button id="connect-btn" type="submit">Connect my account</button>
+        <button id="connect-btn" class="btn primary block" type="submit">Sign in</button>
       </form>
-      <p class="gate-fine">Your login is encrypted and only ever used to read your own account. <a href="privacy.html">How this works</a>.</p>
+      <p class="fine">Your password is encrypted and only used to read your own account. <a href="privacy.html">How this works</a></p>
     </div>
-    <p class="disclaimer">Not affiliated with Better Impact or any volunteer organization.</p>
+    <p class="fine center">Not made by Better Impact or any volunteer group.</p>
   </section>
 
   <!-- ===== App ===== -->
   <div id="app" class="app hidden">
-    <header class="top glass-bar">
-      <div class="top-inner">
-        <div class="logo"><span class="logo-mark">VT</span><span class="logo-word">VolunTrack</span></div>
-        <button class="icon-btn" id="theme-btn" title="Theme" aria-label="Change theme">◐</button>
-        <button class="avatar" id="avatar" title="Settings">··</button>
-      </div>
+    <header class="topbar">
+      <div class="brand"><svg class="hg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3H18M6 21H18M7.5 3C7.5 7 10.5 9.5 12 12 10.5 14.5 7.5 17 7.5 21M16.5 3C16.5 7 13.5 9.5 12 12 13.5 14.5 16.5 17 16.5 21"/></svg><span class="brand-word">VolunTrack</span></div>
+      <button id="avatar" class="avatar" aria-label="Account">?</button>
     </header>
-    <div id="theme-pop" class="popover glass hidden">
-      <h4>Theme</h4>
-      <div class="themes" id="theme-pop-swatches"></div>
-    </div>
 
     <main class="main">
-      <!-- Home -->
-      <section id="home" class="view">
-        <h1 class="hello">Hey, <span id="hello-name">there</span></h1>
-        <p class="today" id="today"></p>
-
-        <a id="hero" class="hero glass" href="#" target="_blank" rel="noopener">
-          <span class="hero-tag" id="hero-tag">Next up</span>
-          <span class="hero-title" id="hero-title">Loading…</span>
-          <span class="hero-sub" id="hero-sub"></span>
-        </a>
-
-        <div class="stat-strip">
-          <button class="chip glass" data-go="available"><b id="s-available">—</b><span>available</span></button>
-          <button class="chip glass" data-go="booked"><b id="s-booked">—</b><span>booked</span></button>
-          <button class="chip glass" data-go="hours"><b id="s-hours">—</b><span>hours</span></button>
+      <!-- Open shifts / Board -->
+      <section id="open" class="view">
+        <div class="head">
+          <h1 class="title ev-only">Open shifts</h1>
+          <div class="flap dep-only" id="flap-open" aria-label="Departures"></div>
+          <p class="sub" id="open-sub"><span class="live dep-only"></span><span id="open-sub-text">Loading…</span></p>
         </div>
-
-        <div class="panel glass">
-          <div class="panel-head">
-            <h2>Recent alerts</h2>
-            <button id="enable-push" class="mini">Turn on alerts</button>
-          </div>
-          <p id="push-note" class="note hidden"></p>
-          <div id="home-alerts" class="rows"></div>
-          <p id="home-alerts-empty" class="muted hidden">Nothing new yet. When a spot opens, it shows up here and on your phone.</p>
-        </div>
+        <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="filter" placeholder="Search shifts or places" aria-label="Search shifts"></label>
+        <div class="chips" id="open-chips"></div>
+        <div id="open-body"></div>
       </section>
 
-      <!-- Available -->
-      <section id="available" class="view hidden">
-        <div class="panel glass">
-          <div class="panel-head">
-            <h2>Available</h2>
-            <div class="seg" role="group" aria-label="Layout">
-              <button data-layout="cards" class="on">Cards</button>
-              <button data-layout="list">List</button>
-              <button data-layout="area">Area</button>
-            </div>
-          </div>
-          <input id="filter" class="search" type="search" placeholder="Filter by name or area…">
-          <div id="available-body"></div>
+      <!-- My shifts / Passes -->
+      <section id="shifts" class="view hidden">
+        <div class="head">
+          <h1 class="title" id="shifts-title">My shifts</h1>
         </div>
-      </section>
-
-      <!-- Booked -->
-      <section id="booked" class="view hidden">
-        <div class="panel glass">
-          <div class="panel-head"><h2>Booked, not done</h2><button class="mini" id="reload-booked">Refresh</button></div>
-          <div id="booked-body"><p class="muted">Loading…</p></div>
-        </div>
+        <div id="shifts-body"></div>
       </section>
 
       <!-- Hours -->
       <section id="hours" class="view hidden">
-        <!-- Goal -->
-        <div class="panel glass" id="goal-panel">
-          <div class="panel-head"><h2>Hours goal</h2><button class="mini" id="goal-edit">Set goal</button></div>
-          <div id="goal-view"></div>
-          <form id="goal-form" class="goal-form hidden">
-            <div class="goal-fields">
-              <label>Target hours<input id="goal-target" type="number" min="1" step="0.5" inputmode="decimal" placeholder="20"></label>
-              <label>From<input id="goal-from" type="date"></label>
-              <label>To<input id="goal-to" type="date"></label>
-            </div>
-            <div class="btn-row">
-              <button type="submit" class="mini save">Save goal</button>
-              <button type="button" class="mini" id="goal-clear">Remove</button>
-              <button type="button" class="mini" id="goal-cancel">Cancel</button>
-            </div>
-          </form>
+        <div class="head row-between">
+          <h1 class="title">Hours</h1>
+          <button class="link-btn" id="goal-edit">Set goal</button>
         </div>
-
-        <div class="panel glass">
-          <div class="panel-head">
-            <h2>Your hours</h2>
-            <button class="mini" id="reload-hours">Refresh</button>
-          </div>
-          <div class="range-row">
-            <select id="range-preset" class="range-select">
-              <option value="all">All time</option>
-              <option value="30">Last 30 days</option>
-              <option value="month">This month</option>
-              <option value="year">This year</option>
-              <option value="custom">Custom…</option>
-            </select>
-            <span id="range-custom" class="range-custom hidden">
-              <input id="range-from" type="date"><span class="dash">–</span><input id="range-to" type="date">
-            </span>
-          </div>
-          <div id="hours-summary" class="hours-summary hidden"></div>
-          <div id="hours-body"><p class="muted">Loading…</p></div>
-        </div>
+        <div id="goal-card" class="card goal-card"></div>
+        <div class="chips" id="range-chips"></div>
+        <p class="section-label" id="hours-label">Recent</p>
+        <div id="hours-body"></div>
       </section>
 
-      <!-- Settings -->
-      <section id="settings" class="view hidden">
-        <div class="panel glass">
-          <div class="panel-head"><h2>Settings</h2></div>
-          <p class="kv"><span>Signed in as</span><strong id="who">—</strong></p>
-          <p class="kv"><span>Status</span><span id="status-line" class="muted"></span></p>
-          <p class="kv"><span>Last checked</span><span id="last-check" class="muted"></span></p>
-          <div class="divider"></div>
-          <h3>Appearance</h3>
-          <p class="muted small">Pick a theme. It applies instantly and is remembered on this device.</p>
-          <div class="themes" id="theme-swatches"></div>
-          <div class="divider"></div>
-          <h3>Phone alerts</h3>
-          <p class="muted small">On iPhone, add this page to your Home Screen first, then turn alerts on.</p>
-          <div class="btn-row">
-            <button class="mini" id="settings-push">Turn on phone alerts</button>
-            <button class="mini" id="test-push">Send a test</button>
-          </div>
-          <div class="divider"></div>
-          <h3 class="danger-h">Disconnect</h3>
-          <p class="muted small">Deletes your saved login and all your data from the server right away.</p>
-          <button class="danger" id="delete-btn">Delete my account</button>
+      <!-- Alerts -->
+      <section id="alerts" class="view hidden">
+        <div class="head">
+          <h1 class="title">Alerts</h1>
+          <p class="sub">Pick which days buzz your phone.</p>
         </div>
+        <div class="bars dep-only" id="alert-bars" aria-hidden="true"></div>
+        <div class="card list" id="alert-days"></div>
+        <p class="note" id="alert-days-note"></p>
+        <div class="legend">
+          <p><b class="lv-push">Push</b> alerts you every 5 minutes until the shift is taken, and opens MyImpactPage.</p>
+          <p><b>Normal</b> sends one alert and opens the app.</p>
+          <p><b>Off</b> sends nothing. New shifts still show up in the app.</p>
+        </div>
+
+        <p class="section-label">This phone</p>
+        <div class="card pad">
+          <p class="small" id="push-state">Turn on alerts so this phone buzzes when a shift opens. On iPhone, add VolunTrack to your Home Screen first.</p>
+          <div class="btn-row">
+            <button class="btn primary" id="enable-push">Turn on alerts</button>
+            <button class="btn" id="test-push">Send a test</button>
+          </div>
+        </div>
+
+        <p class="section-label">Look</p>
+        <div class="card pad">
+          <div class="row-between">
+            <span class="strong">Theme</span>
+            <div class="seg" id="theme-seg" role="group" aria-label="Theme">
+              <button data-theme-pick="everyday">Everyday</button>
+              <button data-theme-pick="departures">Departures</button>
+            </div>
+          </div>
+          <div class="row-between mt">
+            <span class="strong">Color</span>
+            <div class="swatches" id="swatches"></div>
+          </div>
+        </div>
+
+        <p class="section-label">Recent alerts</p>
+        <div id="feed"></div>
       </section>
     </main>
 
-    <!-- bottom tab bar -->
-    <nav class="tabbar glass-bar" id="tabbar">
-      <button class="tab active" data-view="home" aria-label="Home">
-        <svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z"/></svg><span>Home</span>
-      </button>
-      <button class="tab" data-view="available" aria-label="Available">
-        <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Available</span>
-      </button>
-      <button class="tab" data-view="booked" aria-label="Booked">
-        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/></svg><span>Booked</span>
-      </button>
-      <button class="tab" data-view="hours" aria-label="Hours">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Hours</span>
-      </button>
+    <nav class="tabbar" id="tabbar">
+      <button class="tab active" data-view="open"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ev-icon" d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"/><path class="dep-icon" d="M4 6h16M4 12h16M4 18h10"/></svg><span data-label="open">Open</span></button>
+      <button class="tab" data-view="shifts"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ev-icon" d="M6.5 5h11A2.5 2.5 0 0 1 20 7.5v10a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-10A2.5 2.5 0 0 1 6.5 5zM4 10h16M9 3v4M15 3v4"/><path class="dep-icon" d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4Z"/></svg><span data-label="shifts">My shifts</span></button>
+      <button class="tab" data-view="hours"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3H18M6 21H18M7.5 3C7.5 7 10.5 9.5 12 12 10.5 14.5 7.5 17 7.5 21M16.5 3C16.5 7 13.5 9.5 12 12 13.5 14.5 16.5 17 16.5 21"/></svg><span data-label="hours">Hours</span></button>
+      <button class="tab" data-view="alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15ZM10 20a2 2 0 0 0 4 0"/></svg><span data-label="alerts">Alerts</span></button>
     </nav>
+
+    <!-- Bottom sheet: shift details / goal editor / account -->
+    <div id="scrim" class="scrim hidden"></div>
+    <div id="sheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="grabber" aria-hidden="true"></div>
+      <div id="sheet-body"></div>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status"></div>
   </div>
 
   <script src="config.js"></script>

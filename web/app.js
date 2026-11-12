@@ -1,63 +1,43 @@
+// VolunTrack web app. Two themes on one layout: "everyday" (default) and
+// "departures" (an airport departure board). All data comes from your own
+// VolunTrack server, which reads your own MyImpactPage account.
+
 const API = window.APP_CONFIG.API_BASE;
 const TOKEN_KEY = "shiftwatch.token";
 let token = null;
 try { token = localStorage.getItem(TOKEN_KEY); } catch {}
 
 const $ = (id) => document.getElementById(id);
-let opportunities = [];
-let layout = "cards";
+const store = {
+  get(k, d) { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+};
 
-// ---------- themes ----------
-const THEMES = [
-  { id: "ember", name: "Ember", c: "#ef9a4a" },
-  { id: "tide", name: "Tide", c: "#3fc2a6" },
-  { id: "indigo", name: "Indigo", c: "#7c82ff" },
-  { id: "grape", name: "Grape", c: "#c472e8" },
-  { id: "paper", name: "Paper", c: "#c76a2a" },
-];
-const THEME_KEY = "shiftwatch.theme";
-function currentTheme() {
-  try { return localStorage.getItem(THEME_KEY) || "ember"; } catch { return "ember"; }
-}
-function applyTheme(id) {
-  document.documentElement.setAttribute("data-theme", id);
-  try { localStorage.setItem(THEME_KEY, id); } catch {}
-  const bar = THEMES.find((t) => t.id === id);
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta && bar) meta.setAttribute("content", id === "paper" ? "#f4f1e9" : "#0e0b09");
-  renderSwatches();
-}
-function renderSwatches() {
-  const active = currentTheme();
-  for (const hostId of ["theme-swatches", "theme-pop-swatches"]) {
-    const host = $(hostId);
-    if (!host) continue;
-    host.innerHTML = "";
-    for (const t of THEMES) {
-      const cell = document.createElement("div");
-      cell.className = "theme-cell";
-      const b = document.createElement("button");
-      b.className = "swatch" + (t.id === active ? " active" : "");
-      b.style.background = t.c;
-      b.title = t.name;
-      b.addEventListener("click", () => applyTheme(t.id));
-      cell.appendChild(b);
-      const n = document.createElement("div");
-      n.className = "swatch-name"; n.textContent = t.name;
-      cell.appendChild(n);
-      host.appendChild(cell);
-    }
+// Tiny element builder: h("div", { class: "x", text: "hi", onclick }, child, ...)
+function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "text") el.textContent = v;
+    else if (k === "html") el.innerHTML = v;
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
   }
+  for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : String(c));
+  return el;
 }
-applyTheme(currentTheme());
-
-// theme popover toggle
-document.addEventListener("click", (e) => {
-  const pop = $("theme-pop");
-  if (!pop) return;
-  if (e.target && e.target.id === "theme-btn") { pop.classList.toggle("hidden"); e.stopPropagation(); return; }
-  if (!pop.contains(e.target)) pop.classList.add("hidden");
-});
+const svg = (inner, cls = "") => {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
+  if (cls) s.setAttribute("class", cls);
+  s.innerHTML = inner; return s;
+};
+const ICON = {
+  check: '<path d="M5 12l5 5 9-10"/>',
+  cal: '<rect x="4" y="5" width="16" height="15" rx="2.5"/><path d="M4 10h16M9 3v4M15 3v4M12 13v4M10 15h4"/>',
+  hg: '<path d="M6 3H18M6 21H18M7.5 3C7.5 7 10.5 9.5 12 12 10.5 14.5 7.5 17 7.5 21M16.5 3C16.5 7 13.5 9.5 12 12 13.5 14.5 16.5 17 16.5 21"/>',
+};
 
 async function api(path, opts = {}) {
   const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
@@ -71,451 +51,740 @@ function setToken(t) {
   token = t;
   try { t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY); } catch {}
 }
+let toastTimer = null;
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.remove("hidden");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add("hidden"), 2800);
+}
 
-// ---------- view switching ----------
-const VIEWS = ["home", "available", "booked", "hours", "settings"];
+// ---------- themes ----------
+const ACCENTS = {
+  everyday: ["#C2410C", "#1D4ED8", "#15803D", "#7C3AED"],
+  departures: ["#FFC23D", "#7CC7FF", "#5BE49B", "#FF7A59"],
+};
+const BG = { everyday: "#F4F3EF", departures: "#07090F" };
+const LABELS = {
+  everyday: { open: "Open", shifts: "My shifts", hours: "Hours", alerts: "Alerts", shiftsTitle: "My shifts" },
+  departures: { open: "Board", shifts: "Passes", hours: "Hours", alerts: "Alerts", shiftsTitle: "My passes" },
+};
+const theme = () => (store.get("voluntrack.theme", "everyday") === "departures" ? "departures" : "everyday");
+const dep = () => theme() === "departures";
+const accent = () => {
+  const saved = store.get("voluntrack.accent." + theme(), "");
+  return ACCENTS[theme()].includes(saved) ? saved : ACCENTS[theme()][0];
+};
+function applyTheme(rerender = true) {
+  const t = theme();
+  const root = document.documentElement;
+  root.setAttribute("data-theme", t);
+  root.style.setProperty("--accent", accent());
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", BG[t]);
+  document.querySelectorAll("[data-label]").forEach((el) => { el.textContent = LABELS[t][el.dataset.label]; });
+  $("shifts-title").textContent = LABELS[t].shiftsTitle;
+  flapText($("flap-open"), "DEPARTURES");
+  document.querySelectorAll("[data-theme-pick]").forEach((b) => b.classList.toggle("on", b.dataset.themePick === t));
+  const sw = $("swatches"); sw.innerHTML = "";
+  for (const c of ACCENTS[t]) {
+    sw.append(h("button", {
+      class: c === accent() ? "on" : "", style: `background:${c}`, "aria-label": "Color " + c,
+      onclick: () => { store.set("voluntrack.accent." + t, c); applyTheme(); },
+    }));
+  }
+  if (rerender && current) render(current);
+}
+document.querySelectorAll("[data-theme-pick]").forEach((b) =>
+  b.addEventListener("click", () => { store.set("voluntrack.theme", b.dataset.themePick); applyTheme(); }));
+
+// Split-flap tiles. groups: [{v: "02", u: "D"}] or plain text.
+function flapText(host, text) {
+  host.innerHTML = "";
+  for (const c of text) host.append(h("div", { class: "t", text: c }));
+}
+function flapGroups(host, groups) {
+  host.innerHTML = "";
+  for (const g of groups) {
+    for (const c of g.v) host.append(h("div", { class: "t", text: c }));
+    host.append(h("span", { class: "u", text: g.u }));
+  }
+}
+
+// ---------- navigation ----------
+const VIEWS = ["open", "shifts", "hours", "alerts"];
+let current = null;
 function go(view) {
+  current = view;
   VIEWS.forEach((v) => $(v).classList.toggle("hidden", v !== view));
   document.querySelectorAll(".tab").forEach((p) => p.classList.toggle("active", p.dataset.view === view));
-  window.scrollTo({ top: 0, behavior: "instant" in window ? "instant" : "auto" });
-  if (view === "home") loadHome();
-  if (view === "available") loadAvailable();
-  if (view === "booked") loadBooked();
+  window.scrollTo({ top: 0 });
+  load(view);
+}
+function load(view) {
+  if (view === "open") loadOpen();
+  if (view === "shifts") loadShifts();
   if (view === "hours") loadHours();
-  if (view === "settings") loadSettings();
+  if (view === "alerts") loadAlerts();
+}
+// Re-draw from cached data (used when the theme changes).
+function render(view) {
+  if (view === "open") renderOpen();
+  if (view === "shifts") renderShifts();
+  if (view === "hours") renderHours();
+  if (view === "alerts") renderAlertDays();
 }
 document.querySelectorAll(".tab").forEach((p) => p.addEventListener("click", () => go(p.dataset.view)));
-document.querySelectorAll("[data-go]").forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
-$("avatar").addEventListener("click", () => go("settings"));
 
-function enterApp() {
+let me = null;
+async function enterApp() {
   $("gate").classList.add("hidden");
   $("app").classList.remove("hidden");
-  const d = new Date();
-  $("today").textContent = "Today is " + d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
-  go("home");
+  let opp = null;
+  try { opp = new URLSearchParams(location.search).get("opp"); } catch {}
+  if (opp) history.replaceState(null, "", location.pathname);
+  go("open");
+  if (opp) focusOpp(opp);
+  const r = await api("/api/me");
+  if (r.status === 401) return logout();
+  me = r.body;
+  $("avatar").textContent = (me.username || "?").slice(0, 1).toUpperCase();
+}
+// A "normal" alert opens the app on that shift: scroll to it and open it.
+async function focusOpp(guid) {
+  for (let i = 0; i < 30; i++) {
+    const el = document.querySelector(`[data-guid="${CSS.escape(guid)}"]`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      el.classList.add("flash");
+      setTimeout(() => el.classList.remove("flash"), 2400);
+      const o = opps.find((x) => x.guid === guid);
+      if (o) openShift(o);
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
 }
 function logout() {
-  setToken(null);
+  setToken(null); closeSheet();
   $("app").classList.add("hidden");
   $("gate").classList.remove("hidden");
 }
 
-// ---------- connect ----------
+// ---------- sign in ----------
 $("connect-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const btn = $("connect-btn"), err = $("connect-error");
-  err.textContent = ""; btn.disabled = true; btn.textContent = "Connecting…";
+  err.textContent = ""; btn.disabled = true; btn.textContent = "Signing in…";
   try {
     const { status, body } = await api("/api/connect", {
       method: "POST",
-      body: JSON.stringify({ username: $("u").value.trim(), password: $("p").value }),
+      body: JSON.stringify({ username: $("u").value.trim(), password: $("p").value, tz: localTz() }),
     });
     if (status === 200 && body.token) {
       setToken(body.token);
       $("p").value = "";
-      $("hello-name").textContent = body.username || "there";
       enterApp();
     } else {
-      err.textContent = (body.error || "Couldn't connect.") + (body.detail ? ` (${body.detail})` : "");
+      err.textContent = (body.error || "Couldn't sign in.") + (body.detail ? ` (${body.detail})` : "");
     }
   } catch {
-    err.textContent = "Couldn't reach the server. Try again in a minute.";
+    err.textContent = "Couldn't reach VolunTrack. Try again in a minute.";
   }
-  btn.disabled = false; btn.textContent = "Connect my account";
+  btn.disabled = false; btn.textContent = "Sign in";
 });
 
-// ---------- home ----------
-async function loadHome() {
-  const [me, opp, sched, hrs, alerts] = await Promise.all([
-    api("/api/me"), api("/api/opportunities"), api("/api/schedule"), api("/api/hours"), api("/api/alerts"),
-  ]);
-  if (me.status === 401) return logout();
-  const opps = opp.body.items || [];
-  const booked = sched.body.items || [];
-  $("hello-name").textContent = me.body.username || "there";
-  $("s-available").textContent = opps.length;
-  $("s-booked").textContent = booked.length;
-  $("s-hours").textContent = sumHours(hrs.body.approved || []);
+// ---------- bottom sheet ----------
+function openSheet(...content) {
+  const body = $("sheet-body"); body.innerHTML = "";
+  body.append(...content);
+  $("scrim").classList.remove("hidden"); $("sheet").classList.remove("hidden");
+}
+function closeSheet() { $("scrim").classList.add("hidden"); $("sheet").classList.add("hidden"); }
+$("scrim").addEventListener("click", closeSheet);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); });
 
-  renderHero(booked, opps);
-
-  const list = alerts.body.items || [];
-  const box = $("home-alerts");
-  box.innerHTML = "";
-  $("home-alerts-empty").classList.toggle("hidden", list.length > 0);
-  for (const a of list.slice(0, 8)) box.appendChild(alertEl(a));
+// Account sheet (tap your initial in the corner).
+$("avatar").addEventListener("click", async () => {
+  const r = await api("/api/me");
+  if (r.status === 401) return logout();
+  const m = r.body;
+  openSheet(
+    h("h2", { id: "sheet-title", text: m.username || "Your account" }),
+    h("p", { class: "org", text: m.disconnected ? "Your MyImpactPage login stopped working. Sign in again to restart alerts." : "Connected to MyImpactPage." }),
+    h("div", { class: "card facts" },
+      h("div", { class: "fact" }, h("span", { text: "Last checked" }), h("span", { text: m.lastCheckedAt ? timeAgo(m.lastCheckedAt) : "not yet" })),
+      h("div", { class: "fact" }, h("span", { text: "Phones with alerts" }), h("span", { text: String(m.devices ?? 0) }))),
+    h("div", { class: "sheet-actions btn-row" },
+      h("button", { class: "btn", text: "Sign out", onclick: async () => { await api("/api/logout", { method: "POST" }); logout(); } }),
+      h("button", { class: "btn", text: "Delete my data", onclick: deleteAccount })),
+  );
+});
+async function deleteAccount(e) {
+  const b = e.currentTarget;
+  if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Tap again to delete everything"; return; }
+  await api("/api/account", { method: "DELETE" });
+  logout(); toast("Your data was deleted.");
 }
 
-// The hero shows the most useful next thing: your next booked shift, else the
-// newest opening, else an all-clear.
-function renderHero(booked, opps) {
-  const hero = $("hero");
-  const tag = $("hero-tag"), title = $("hero-title"), sub = $("hero-sub");
-  if (booked.length) {
-    const b = booked[0];
-    tag.textContent = "Next up";
-    title.textContent = b.activity;
-    const when = b.date === "Flexible Schedule" ? "Flexible schedule" : [b.date, timeRange(b)].filter(Boolean).join(" · ");
-    sub.textContent = [b.org, when].filter(Boolean).join(" — ");
-    hero.href = "#"; hero.onclick = (e) => { e.preventDefault(); go("booked"); };
-  } else if (opps.length) {
-    const newest = opps.find(isRecent) || opps[0];
-    tag.textContent = isRecent(newest) ? "New opening" : "Open now";
-    title.textContent = newest.name;
-    sub.textContent = [newest.org, shiftLabel(newest)].filter(Boolean).join(" — ") || "Tap to sign up";
-    hero.href = newest.url; hero.target = "_blank"; hero.onclick = null;
-  } else {
-    tag.textContent = "All clear";
-    title.textContent = "Nothing open right now";
-    sub.textContent = "You'll get a ping here the moment a spot opens.";
-    hero.href = "#"; hero.onclick = (e) => e.preventDefault();
-  }
+// ---------- open shifts ----------
+let opps = [];
+let oppFilter = "all";
+async function loadOpen() {
+  const [o, m] = await Promise.all([api("/api/opportunities"), api("/api/me")]);
+  if (o.status === 401) return logout();
+  opps = o.body.items || [];
+  if (m.body) me = m.body;
+  renderOpen();
 }
+$("filter").addEventListener("input", renderOpen);
 
-function alertEl(a) {
-  const el = document.createElement("a");
-  el.className = "alert"; el.href = a.url; el.target = "_blank"; el.rel = "noopener";
-  el.innerHTML = `<div class="a-title"></div><div class="a-body"></div><div class="a-when"></div>`;
-  el.querySelector(".a-title").textContent = a.title;
-  el.querySelector(".a-body").textContent = a.body;
-  el.querySelector(".a-when").textContent = timeAgo(a.createdAt);
-  return el;
-}
-
-// ---------- available ----------
-async function loadAvailable() {
-  const { status, body } = await api("/api/opportunities");
-  if (status === 401) return logout();
-  opportunities = body.items || [];
-  renderAvailable();
-}
-$("filter").addEventListener("input", renderAvailable);
-document.querySelectorAll(".seg button").forEach((b) =>
-  b.addEventListener("click", () => {
-    layout = b.dataset.layout;
-    document.querySelectorAll(".seg button").forEach((x) => x.classList.toggle("on", x === b));
-    renderAvailable();
-  }),
-);
-const shiftLabel = (o) => (o.shifts == null ? "" : o.shifts === 1 ? "1 shift" : `${o.shifts} shifts`);
+// "Homework Help (Self-Managed)" -> "Homework Help"; the Flexible tag says it.
+const nameOf = (o) => String(o.name || "").replace(/\s*[(\[]\s*(self[- ]managed|flexible)\s*[)\]]\s*$/i, "") || o.name;
 const isRecent = (o) => o.firstSeenAt && Date.now() - new Date(o.firstSeenAt).getTime() < 24 * 3600 * 1000;
-// Prefer the server's verified type; fall back to the name until it's known.
 const isFlexible = (o) => (o.flexible == null ? /self-managed|flexible/i.test(o.name || "") : !!o.flexible);
-// The activity's type, shown on every item so flexible vs scheduled is clear.
-const oppType = (o) => (isFlexible(o) ? "Flexible" : o.shifts != null ? `${o.shifts} shift${o.shifts === 1 ? "" : "s"}` : "Scheduled");
-function tagEl(text, cls) {
-  const s = document.createElement("span");
-  s.className = "tag" + (cls ? " " + cls : "");
-  s.textContent = text;
-  return s;
+const joined = (o) => isFlexible(o) && o.canSignUp === false;
+const shiftLabel = (o) => (o.shifts == null ? "" : o.shifts === 1 ? "1 shift" : `${o.shifts} shifts`);
+// One status per shift, in priority order.
+function status(o) {
+  if (joined(o)) return { kind: "done", ev: "Joined", dep: "On board" };
+  if (isRecent(o)) return { kind: "new", ev: "New", dep: "Boarding" };
+  if (isFlexible(o)) return { kind: "flex", ev: "Flexible", dep: "Anytime" };
+  return { kind: "open", ev: "Open", dep: "Open" };
+}
+function stChip(s) {
+  return h("span", { class: "st " + s.kind }, h("span", { class: "dot" }), dep() ? s.dep : s.ev);
+}
+function whenText(o) {
+  if (isFlexible(o)) return "Any time";
+  const a = fmtShort(o.startDate), b = fmtShort(o.endDate);
+  const dates = a && b && a !== b ? `${a} – ${b}` : a || "";
+  return [dates, shiftLabel(o)].filter(Boolean).join(" · ") || "See times";
 }
 
-function renderAvailable() {
+function renderOpen() {
   const q = $("filter").value.trim().toLowerCase();
-  const items = opportunities.filter((o) => !q || o.name.toLowerCase().includes(q) || (o.org || "").toLowerCase().includes(q));
-  const body = $("available-body");
-  body.innerHTML = "";
-  if (!items.length) { body.innerHTML = `<p class="muted empty-pad">Nothing to show.</p>`; return; }
+  const counts = { all: opps.length, new: opps.filter(isRecent).length, flex: opps.filter(isFlexible).length };
+  const chips = $("open-chips"); chips.innerHTML = "";
+  for (const [id, label] of [["all", "All"], ["new", "New"], ["flex", "Flexible"]]) {
+    chips.append(h("button", { class: "chip-btn" + (oppFilter === id ? " on" : ""), onclick: () => { oppFilter = id; renderOpen(); } },
+      label, h("span", { class: "n", text: String(counts[id]) })));
+  }
+  const checked = me && me.lastCheckedAt ? timeAgo(me.lastCheckedAt) : null;
+  $("open-sub-text").textContent = dep()
+    ? (checked ? `Updated ${checked}` : "Live")
+    : [counts.new ? `${counts.new} new today` : "Nothing new today", checked && `checked ${checked}`].filter(Boolean).join(" · ");
 
-  if (layout === "cards") {
-    const grid = document.createElement("div"); grid.className = "grid";
-    for (const o of items) grid.appendChild(oppCard(o));
-    body.appendChild(grid);
-  } else if (layout === "list") {
-    const rows = document.createElement("div"); rows.className = "rows";
-    for (const o of items) rows.appendChild(oppRow(o));
-    body.appendChild(rows);
+  const list = opps
+    .filter((o) => oppFilter === "all" || (oppFilter === "new" ? isRecent(o) : isFlexible(o)))
+    .filter((o) => !q || o.name.toLowerCase().includes(q) || (o.org || "").toLowerCase().includes(q) || (o.category || "").toLowerCase().includes(q));
+  const body = $("open-body"); body.innerHTML = "";
+  if (!list.length) {
+    body.append(h("div", { class: "empty", text: opps.length ? "Nothing matches that." : "No open shifts right now. You'll get an alert when one opens." }));
+    return;
+  }
+  if (dep()) {
+    const board = h("div", { class: "board" },
+      h("div", { class: "board-head" }, h("span", { text: "DATE" }), h("span", { text: "SHIFT" }), h("span", { text: "STATUS" })));
+    for (const o of list) board.append(boardRow(o));
+    body.append(board);
   } else {
-    const byOrg = new Map();
-    for (const o of items) { const k = o.org || "Other"; if (!byOrg.has(k)) byOrg.set(k, []); byOrg.get(k).push(o); }
-    for (const [org, list] of byOrg) {
-      const g = document.createElement("div"); g.className = "area";
-      const h = document.createElement("h3"); h.textContent = org; g.appendChild(h);
-      const rows = document.createElement("div"); rows.className = "rows";
-      for (const o of list) rows.appendChild(oppRow(o));
-      g.appendChild(rows); body.appendChild(g);
+    const groups = new Map();
+    for (const o of list) { const k = o.org || "Other"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(o); }
+    for (const [org, items] of groups) {
+      body.append(h("p", { class: "group-label", text: org }));
+      body.append(h("div", { class: "stack" }, items.map(oppCard)));
     }
   }
 }
-
-// Sign Up button for a flexible activity the user hasn't joined yet.
-function bookBtn(o) {
-  if (!o.canSignUp) return null;
-  const b = document.createElement("button");
-  b.className = "book"; b.textContent = "Sign up";
-  b.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); book(o, b); });
-  return b;
+function oppCard(o) {
+  const s = status(o);
+  const cta = o.canSignUp ? h("span", { class: "cta", text: "Sign up" }) : h("span", { class: "cta quiet", text: "Details" });
+  return h("button", { class: "opp" + (s.kind === "done" ? " muted" : ""), "data-guid": o.guid, onclick: () => openShift(o) },
+    h("div", { class: "top" },
+      h("div", {}, h("div", { class: "name", text: nameOf(o) }), h("div", { class: "org", text: [o.category, o.org].filter(Boolean).join(" · ") })),
+      stChip(s)),
+    h("div", { class: "bottom" }, h("span", { class: "when", text: whenText(o) }), cta));
 }
-async function book(o, btn) {
-  if (!confirm(`Sign up for "${o.name}" on your MyImpactPage account?`)) return;
+function boardRow(o) {
+  const s = status(o);
+  const flex = isFlexible(o);
+  const d = parseDate(o.startDate);
+  return h("button", { class: "brow" + (s.kind === "done" ? " muted" : ""), "data-guid": o.guid, onclick: () => openShift(o) },
+    h("span", { class: "when" },
+      h("span", { class: "d", text: flex ? "ANY DAY" : d ? d.toLocaleDateString("en-US", { weekday: "short" }).toUpperCase() : "FROM" }),
+      h("span", { class: "tm", text: flex ? "FLEX" : d ? `${d.getMonth() + 1}/${d.getDate()}` : "— —" })),
+    h("span", { class: "mid" },
+      h("span", { class: "nm" }, h("span", { text: nameOf(o) }), isRecent(o) && !joined(o) ? h("span", { class: "newtag", text: "NEW" }) : null),
+      h("span", { class: "og", text: o.org || o.category || "" })),
+    h("span", { class: "rt" }, stChip(s), h("span", { class: "sp", text: joined(o) ? "" : flex ? "OPEN" : (shiftLabel(o) || "").toUpperCase() })));
+}
+
+// Shift details. Flexible activities can be joined right here; scheduled ones
+// are picked on MyImpactPage (VolunTrack can't choose a time slot yet).
+function openShift(o) {
+  const s = status(o);
+  const flex = isFlexible(o);
+  const dates = flex ? "Any time" : [fmtShort(o.startDate), fmtShort(o.endDate)].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(" – ") || "See MyImpactPage";
+  const actions = h("div", { class: "sheet-actions" });
+  if (o.canSignUp) {
+    const b = h("button", { class: "btn primary block", text: dep() ? "Board this shift" : "Sign up" });
+    b.addEventListener("click", () => signUp(o, b, actions));
+    actions.append(b, h("p", { class: "fine", text: "This signs you up on MyImpactPage." }));
+  } else if (joined(o)) {
+    actions.append(h("div", { class: "confirm" }, svg(ICON.check), "You've joined this one."),
+      h("a", { class: "btn block", href: o.url, target: "_blank", rel: "noopener", style: "display:flex;align-items:center;justify-content:center;text-decoration:none", text: "Open on MyImpactPage" }));
+  } else {
+    actions.append(h("a", { class: "btn primary block", href: o.url, target: "_blank", rel: "noopener", style: "display:flex;align-items:center;justify-content:center;text-decoration:none", text: "Pick a time on MyImpactPage" }),
+      h("p", { class: "fine", text: "Shifts with set times are booked on MyImpactPage for now." }));
+  }
+
+  const plain = h("div", { class: "card facts plain" },
+    h("div", { class: "fact" }, h("span", { text: "Dates" }), h("span", { text: dates })),
+    h("div", { class: "fact" }, h("span", { text: "Type" }), h("span", { text: flex ? "Flexible (no set time)" : "Set times" })),
+    !flex && o.shifts != null ? h("div", { class: "fact" }, h("span", { text: "Shifts" }), h("span", { text: String(o.shifts) })) : null,
+    o.category ? h("div", { class: "fact" }, h("span", { text: "Area" }), h("span", { text: o.category })) : null);
+
+  const d = parseDate(o.startDate);
+  const pass = h("div", { class: "pass" },
+    h("div", { class: "pass-top" },
+      h("div", { class: "route" },
+        h("div", { class: "code" }, h("small", { text: "From" }), h("b", { text: "YOU" })),
+        h("div", { class: "path" }, h("i"), svg(ICON.hg), h("i")),
+        h("div", { class: "code r" }, h("small", { text: "To" }), h("b", { text: orgCode(o.org) }))),
+      h("div", { class: "route-names" }, h("span", { text: "Volunteer" }), h("span", { text: o.org || "" })),
+      h("div", { class: "pass-fields" },
+        h("div", {}, h("small", { text: "Date" }), h("b", { text: flex ? "ANYTIME" : d ? d.toLocaleDateString("en-US", { month: "short", day: "numeric" }).toUpperCase() : "TBA" })),
+        h("div", {}, h("small", { text: "Type" }), h("b", { text: flex ? "FLEX" : "SET TIMES" })),
+        h("div", {}, h("small", { text: "Shifts" }), h("b", { text: flex ? "OPEN" : String(o.shifts ?? "—") })))),
+    h("div", { class: "perf" }, h("i")),
+    h("div", { class: "pass-stub" }, h("small", { text: s.dep }), barcode()));
+
+  openSheet(
+    stChip(s),
+    h("h2", { id: "sheet-title", text: nameOf(o) }),
+    h("p", { class: "org", text: [o.org, o.category].filter(Boolean).join(" · ") }),
+    plain, pass, actions,
+  );
+}
+async function signUp(o, btn, actions) {
+  if (btn.dataset.armed !== "1") {
+    btn.dataset.armed = "1"; btn.textContent = "Tap again to confirm"; return;
+  }
   btn.disabled = true; btn.textContent = "Signing up…";
   const { status, body } = await api("/api/book", { method: "POST", body: JSON.stringify({ guid: o.guid }) });
   if (status === 401) return logout();
   if (status === 200 && body.ok) {
-    btn.textContent = "Signed up ✓";
-    setTimeout(loadAvailable, 800);
+    o.canSignUp = false; o.flexible = true;
+    actions.innerHTML = "";
+    actions.append(h("div", { class: "confirm" }, svg(ICON.check), dep() ? "You're on board." : "You're signed up."));
+    renderOpen();
   } else {
-    alert(body.error || "Couldn't sign up. Try on MyImpactPage.");
-    btn.disabled = false; btn.textContent = "Sign up";
+    btn.disabled = false; btn.dataset.armed = ""; btn.textContent = dep() ? "Board this shift" : "Sign up";
+    toast(body.error || "Couldn't sign up. Try on MyImpactPage.");
   }
 }
-
-function oppCard(o) {
-  const card = document.createElement("div");
-  card.className = "oppcard";
-  const a = document.createElement("a");
-  a.className = "oc-name"; a.href = o.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = o.name;
-  const meta = document.createElement("div"); meta.className = "oc-meta";
-  meta.textContent = [o.org, o.category].filter(Boolean).join(" · ");
-  const tags = document.createElement("div"); tags.className = "oc-tags";
-  if (isRecent(o)) tags.appendChild(tagEl("New", "new"));
-  tags.appendChild(tagEl(oppType(o), isFlexible(o) ? "amber" : "green"));
-  card.append(a, meta, tags);
-  const b = bookBtn(o);
-  if (b) card.appendChild(b);
-  return card;
+function orgCode(org) {
+  const words = String(org || "").split(/\s+/).filter((w) => w && !/^(of|the|and|for|&)$/i.test(w));
+  return (words.map((w) => w[0]).join("").slice(0, 3) || "ORG").toUpperCase();
+}
+function barcode() {
+  const p = [3,1,2,1,1,3,2,1,1,2,3,1,2,1,1,2,1,3,1,2,2,1,1,3,1,2,1,1,2,3,1,1,2,1,3,1,2,1,1,2];
+  return h("div", { class: "barcode", "aria-hidden": "true" }, p.map((w) => h("i", { style: `width:${w}px` })));
 }
 
-function oppRow(o) {
-  const row = document.createElement("div"); row.className = "row";
-  const main = document.createElement("div"); main.className = "r-main";
-  const a = document.createElement("a");
-  a.className = "r-name"; a.href = o.url; a.target = "_blank"; a.rel = "noopener"; a.textContent = o.name;
-  a.style.textDecoration = "none"; a.style.color = "inherit";
-  const sub = document.createElement("div"); sub.className = "r-sub";
-  sub.textContent = [o.org, o.category].filter(Boolean).join(" · ");
-  main.append(a, sub);
-  const right = document.createElement("div"); right.className = "r-right";
-  if (isRecent(o)) right.appendChild(tagEl("New", "new"));
-  right.appendChild(tagEl(oppType(o), isFlexible(o) ? "amber" : "green"));
-  const b = bookBtn(o);
-  if (b) right.appendChild(b);
-  row.append(main, right);
-  return row;
-}
-
-// ---------- booked ----------
-async function loadBooked() {
-  const body = $("booked-body");
-  body.innerHTML = `<p class="muted">Loading…</p>`;
+// ---------- my shifts ----------
+let booked = [];
+async function loadShifts() {
+  const body = $("shifts-body");
+  body.innerHTML = ""; body.append(h("div", { class: "empty", text: "Loading…" }));
   const { status, body: data } = await api("/api/schedule");
   if (status === 401) return logout();
-  const items = data.items || [];
-  body.innerHTML = "";
-  if (!items.length) { body.innerHTML = `<p class="muted empty-pad">No upcoming shifts booked.</p>`; return; }
-  const rows = document.createElement("div"); rows.className = "rows";
-  for (const s of items) {
-    const row = document.createElement("div"); row.className = "row";
-    const when = s.date === "Flexible Schedule" ? "Flexible" : [s.date, timeRange(s)].filter(Boolean).join(" · ");
-    row.innerHTML = `<div class="r-main"><div class="r-name"></div><div class="r-sub"></div></div><div class="r-right"></div>`;
-    row.querySelector(".r-name").textContent = s.activity;
-    row.querySelector(".r-sub").textContent = s.org || "";
-    row.querySelector(".r-right").innerHTML = s.date === "Flexible Schedule"
-      ? `<span class="tag">Flexible</span>` : "";
-    if (s.date !== "Flexible Schedule") row.querySelector(".r-right").textContent = when;
-    rows.appendChild(row);
-  }
-  body.appendChild(rows);
+  booked = (data.items || []).map((s) => ({ ...s, cal: calDates(s) }));
+  booked.sort((a, b) => (a.cal ? a.cal.start : Infinity) - (b.cal ? b.cal.start : Infinity));
+  renderShifts();
 }
-const timeRange = (s) => [s.start, s.end].filter(Boolean).join("–");
-$("reload-booked").addEventListener("click", loadBooked);
+function renderShifts() {
+  const body = $("shifts-body"); body.innerHTML = "";
+  if (!booked.length) {
+    body.append(h("div", { class: "empty", text: "No shifts booked yet. Find one in " + LABELS[theme()].open + "." }));
+    return;
+  }
+  const upcoming = booked.filter((s) => s.cal && s.cal.start > Date.now() - 3600e3);
+  const next = upcoming[0] || null;
+  if (dep()) {
+    if (next) {
+      const ms = next.cal.start - Date.now();
+      const d = Math.max(0, Math.floor(ms / 864e5)), hr = Math.max(0, Math.floor(ms / 36e5) % 24), mi = Math.max(0, Math.floor(ms / 6e4) % 60);
+      const flap = h("div", { class: "flap", "aria-label": `Next shift in ${d} days ${hr} hours` });
+      flapGroups(flap, [{ v: pad(d), u: "D" }, { v: pad(hr), u: "H" }, { v: pad(mi), u: "M" }]);
+      body.append(h("div", { class: "next" }, h("span", { class: "countdown-label", text: "NEXT SHIFT IN" }), flap));
+    }
+    body.append(h("div", { class: "tickets" }, booked.map(ticket)));
+    return;
+  }
+  if (next) {
+    const days = Math.round((startOfDay(next.cal.start) - startOfDay(new Date())) / 864e5);
+    body.append(h("div", { class: "next" },
+      h("div", { class: "row-between" }, h("span", { class: "lbl", text: "Next up" }), h("span", { class: "pill", text: days <= 0 ? "Today" : days === 1 ? "Tomorrow" : `In ${days} days` })),
+      h("div", {}, h("h3", { text: next.activity }), h("p", { text: [whenBooked(next), next.org].filter(Boolean).join(" · ") })),
+      h("div", { class: "two" },
+        h("button", { text: "Apple Calendar", onclick: () => downloadIcs(next, next.cal) }),
+        h("button", { text: "Google Calendar", onclick: () => window.open(googleCalUrl(next, next.cal), "_blank", "noopener") }))));
+  }
+  const rest = booked.filter((s) => s !== next);
+  if (rest.length) {
+    body.append(h("p", { class: "section-label", text: "Coming up" }));
+    body.append(h("div", { class: "card list" }, rest.map((s) => {
+      const d = s.cal ? s.cal.start : null;
+      return h("div", { class: "item" },
+        h("div", { class: "datetile" },
+          h("small", { text: d ? d.toLocaleDateString("en-US", { month: "short" }).toUpperCase() : "ANY" }),
+          h("b", { text: d ? String(d.getDate()) : "—" })),
+        h("div", { class: "body" }, h("b", { text: s.activity }), h("span", { text: [whenBooked(s), s.org].filter(Boolean).join(" · ") })),
+        s.cal ? calMenuBtn(s) : null);
+    })));
+  }
+}
+function ticket(s) {
+  const flex = !s.cal;
+  const d = s.cal ? s.cal.start : null;
+  const stub = flex
+    ? [h("span", { class: "flexstub", text: "FLEX" }), h("span", { class: "flexnote", text: "No set time" })]
+    : [h("small", { text: "ADD TO" }),
+       h("button", { class: "dark", text: "Apple", onclick: () => downloadIcs(s, s.cal) }),
+       h("button", { text: "Google", onclick: () => window.open(googleCalUrl(s, s.cal), "_blank", "noopener") })];
+  return h("div", { class: "ticket" },
+    h("div", { class: "tmain" },
+      h("div", {},
+        h("span", { class: "ttag" + (flex ? " flex" : ""), text: flex ? "FLEXIBLE" : "CONFIRMED" }),
+        h("h3", { text: s.activity }),
+        h("div", { class: "tor", text: s.org || "" })),
+      h("div", { class: "tf" },
+        h("div", {}, h("small", { text: "DATE" }), h("b", { text: d ? `${d.toLocaleDateString("en-US", { weekday: "short" }).toUpperCase()} ${d.getMonth() + 1}/${d.getDate()}` : "ANYTIME" })),
+        h("div", {}, h("small", { text: "TIME" }), h("b", { text: d && !s.cal.allDay ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : "— —" })))),
+    h("div", { class: "tcut" }),
+    h("div", { class: "notch t" }), h("div", { class: "notch b" }),
+    h("div", { class: "tstub" }, stub));
+}
+function whenBooked(s) {
+  if (!s.cal) return "Flexible";
+  const d = s.cal.start;
+  const day = d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  return s.cal.allDay ? day : `${day} · ${[s.start, s.end].filter(Boolean).join(" – ")}`;
+}
+function calMenuBtn(s) {
+  const wrap = h("div", { class: "cal-wrap" });
+  const menu = h("div", { class: "cal-menu hidden" },
+    h("a", { class: "cal-opt", href: googleCalUrl(s, s.cal), target: "_blank", rel: "noopener", text: "Google Calendar" }),
+    h("button", { class: "cal-opt", text: "Apple / other (.ics)", onclick: () => { downloadIcs(s, s.cal); menu.classList.add("hidden"); } }));
+  const btn = h("button", { class: "icon-btn", "aria-label": `Add ${s.activity} to calendar`, onclick: (e) => {
+    e.stopPropagation();
+    document.querySelectorAll(".cal-menu").forEach((m) => { if (m !== menu) m.classList.add("hidden"); });
+    menu.classList.toggle("hidden");
+  } }, svg(ICON.cal));
+  wrap.append(btn, menu);
+  return wrap;
+}
+document.addEventListener("click", () => document.querySelectorAll(".cal-menu").forEach((m) => m.classList.add("hidden")));
+
+// ---------- calendar export ----------
+function calDates(s) {
+  if (!s.date || s.date === "Flexible Schedule") return null;
+  const start = new Date(`${s.date} ${s.start || ""}`.trim());
+  if (isNaN(start)) {
+    const dayOnly = parseDate(s.date) || new Date(s.date);
+    return isNaN(dayOnly) ? null : { allDay: true, start: dayOnly };
+  }
+  let end = s.end ? new Date(`${s.date} ${s.end}`.trim()) : null;
+  if (!end || isNaN(end) || end <= start) end = new Date(start.getTime() + 60 * 60 * 1000);
+  return { allDay: false, start, end };
+}
+const pad = (n) => String(n).padStart(2, "0");
+const calStamp = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+const calDay = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
+function calRange(c) {
+  if (!c.allDay) return `${calStamp(c.start)}/${calStamp(c.end)}`;
+  return `${calDay(c.start)}/${calDay(new Date(c.start.getTime() + 864e5))}`;
+}
+function googleCalUrl(s, c) {
+  const p = new URLSearchParams({
+    action: "TEMPLATE", text: s.activity || "Volunteer shift", dates: calRange(c),
+    details: `Volunteer shift${s.org ? ` with ${s.org}` : ""}. Booked through VolunTrack.`,
+  });
+  if (s.org) p.set("location", s.org);
+  return `https://calendar.google.com/calendar/render?${p.toString()}`;
+}
+const icsEsc = (t) => String(t || "").replace(/([,;\\])/g, "\\$1").replace(/\n/g, "\\n");
+function downloadIcs(s, c) {
+  const when = c.allDay
+    ? `DTSTART;VALUE=DATE:${calDay(c.start)}\r\nDTEND;VALUE=DATE:${calDay(new Date(c.start.getTime() + 864e5))}`
+    : `DTSTART:${calStamp(c.start)}\r\nDTEND:${calStamp(c.end)}`;
+  const text = [
+    "BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//VolunTrack//EN", "CALSCALE:GREGORIAN",
+    "BEGIN:VEVENT", `UID:${Date.now()}-${Math.random().toString(36).slice(2)}@voluntrack`,
+    `DTSTAMP:${calStamp(new Date())}`, `SUMMARY:${icsEsc(s.activity || "Volunteer shift")}`,
+    when, s.org ? `LOCATION:${icsEsc(s.org)}` : "", `DESCRIPTION:${icsEsc("Volunteer shift booked through VolunTrack.")}`,
+    "END:VEVENT", "END:VCALENDAR",
+  ].filter(Boolean).join("\r\n");
+  const a = h("a", { href: URL.createObjectURL(new Blob([text], { type: "text/calendar" })), download: `${(s.activity || "shift").replace(/[^\w]+/g, "-").slice(0, 40)}.ics` });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
 
 // ---------- hours ----------
 let allHours = [];
 let goal = null;
-
+let range = "all";
 async function loadHours() {
-  const body = $("hours-body");
-  body.innerHTML = `<p class="muted">Loading…</p>`;
+  $("hours-body").innerHTML = ""; $("hours-body").append(h("div", { class: "empty", text: "Loading…" }));
   const [hrs, g] = await Promise.all([api("/api/hours"), api("/api/goal")]);
   if (hrs.status === 401) return logout();
   allHours = hrs.body.items || [];
   goal = g.body.goal || null;
-  renderGoal();
   renderHours();
 }
-$("reload-hours").addEventListener("click", loadHours);
-
-// range selector
-$("range-preset").addEventListener("change", () => {
-  $("range-custom").classList.toggle("hidden", $("range-preset").value !== "custom");
-  renderHours();
-});
-$("range-from").addEventListener("change", renderHours);
-$("range-to").addEventListener("change", renderHours);
-
-// Current [from, to] Date window, or null bounds for "all".
-function activeRange() {
-  const v = $("range-preset").value;
+const approvedOf = (list) => list.filter((x) => (x.status || "").toLowerCase() === "approved");
+function rangeBounds(id) {
   const now = new Date();
-  if (v === "all") return { from: null, to: null };
-  if (v === "30") return { from: new Date(Date.now() - 30 * 864e5), to: null };
-  if (v === "month") return { from: new Date(now.getFullYear(), now.getMonth(), 1), to: null };
-  if (v === "year") return { from: new Date(now.getFullYear(), 0, 1), to: null };
-  return { from: parseDate($("range-from").value), to: parseDate($("range-to").value) };
+  if (id === "30") return { from: new Date(Date.now() - 30 * 864e5), to: null };
+  if (id === "month") return { from: new Date(now.getFullYear(), now.getMonth(), 1), to: null };
+  if (id === "year") return { from: new Date(now.getFullYear(), 0, 1), to: null };
+  return { from: null, to: null };
 }
-
-function inRange(h, range) {
-  if (!range.from && !range.to) return true;
-  const d = parseDate(h.dateVolunteered);
+function inRange(x, r) {
+  if (!r.from && !r.to) return true;
+  const d = parseDate(x.dateVolunteered);
   if (!d) return false;
-  if (range.from && d < startOfDay(range.from)) return false;
-  if (range.to && d > endOfDay(range.to)) return false;
+  if (r.from && d < startOfDay(r.from)) return false;
+  if (r.to && d > endOfDay(r.to)) return false;
   return true;
 }
-
 function renderHours() {
-  const range = activeRange();
-  const items = allHours.filter((h) => inRange(h, range));
-  const approved = items.filter((h) => (h.status || "").toLowerCase() === "approved");
-  const body = $("hours-body"), sum = $("hours-summary");
-  body.innerHTML = "";
-
-  if (!allHours.length) { sum.classList.add("hidden"); body.innerHTML = `<p class="muted empty-pad">No hours logged yet.</p>`; return; }
-
-  sum.classList.remove("hidden");
-  sum.innerHTML = `
-    <div><span class="hs-num">${sumHours(approved)}</span><span class="hs-label">approved hrs</span></div>
-    <div><span class="hs-num">${items.length - approved.length}</span><span class="hs-label">pending</span></div>
-    <div><span class="hs-num">${items.length}</span><span class="hs-label">entries</span></div>`;
-
-  if (!items.length) { body.innerHTML = `<p class="muted empty-pad">No hours in this range.</p>`; return; }
-
-  const rows = document.createElement("div"); rows.className = "rows";
-  for (const h of items) {
-    const row = document.createElement("div"); row.className = "row";
-    row.innerHTML = `<div class="r-main"><div class="r-name"></div><div class="r-sub"></div></div><div class="r-right"></div>`;
-    row.querySelector(".r-name").textContent = h.activity;
-    row.querySelector(".r-sub").textContent = [h.dateVolunteered, h.hours ? h.hours + " hrs" : ""].filter(Boolean).join(" · ");
-    const ok = (h.status || "").toLowerCase() === "approved";
-    const tag = document.createElement("span");
-    tag.className = "tag " + (ok ? "green" : "amber");
-    tag.textContent = h.status || "—";
-    row.querySelector(".r-right").appendChild(tag);
-    rows.appendChild(row);
-  }
-  body.appendChild(rows);
-}
-
-// ---------- goal ----------
-function renderGoal() {
-  const view = $("goal-view"), form = $("goal-form");
-  form.classList.add("hidden"); view.classList.remove("hidden");
+  $("goal-edit").textContent = goal ? "Edit goal" : "Set goal";
+  // goal card
+  const card = $("goal-card"); card.innerHTML = "";
+  const totalApproved = Number(sumHours(approvedOf(allHours)));
   if (!goal) {
-    view.innerHTML = `<p class="goal-empty">No goal yet. Set a target like "20 hours by December" and track your progress.</p>`;
-    $("goal-edit").textContent = "Set goal";
-    return;
+    card.append(
+      dep() ? hourglass(0) : gauge(0, String(totalApproved), "approved hrs"),
+      h("div", { class: "goal-empty" },
+        h("p", { text: `${fmtHrs(totalApproved)} approved hours so far. Set a goal to track progress toward it.` }),
+        h("button", { class: "btn primary", text: "Set a goal", onclick: editGoal })));
+  } else {
+    const gr = { from: parseDate(goal.fromDate), to: parseDate(goal.toDate) };
+    const done = Number(sumHours(approvedOf(allHours.filter((x) => inRange(x, gr)))));
+    const p = Math.min(1, done / goal.targetHours);
+    const left = Math.max(0, goal.targetHours - done);
+    const due = goal.toDate ? fmtShort(goal.toDate) : null;
+    if (dep()) {
+      card.append(hourglass(p), h("div", { class: "dep-stats" },
+        h("small", { text: "GOAL" }),
+        h("div", { class: "big" }, h("b", { text: fmtHrs(done) }), h("span", { text: `/ ${fmtHrs(goal.targetHours)} hrs` })),
+        h("div", { class: "bar" }, h("i", { style: `width:${Math.round(p * 100)}%` })),
+        h("span", { class: "left", text: left > 0 ? `${fmtHrs(left)} hrs to go` : "Goal reached" }),
+        due ? h("span", { class: "due", text: "DUE " + due.toUpperCase() }) : null));
+    } else {
+      card.append(gauge(p, fmtHrs(done), `of ${fmtHrs(goal.targetHours)} hrs`), h("div", { class: "goal-stats" },
+        h("div", {}, h("b", { text: left > 0 ? `${fmtHrs(left)} hrs` : "Done" }), h("span", { text: left > 0 ? "left to go" : "goal reached" })),
+        due ? h("div", {}, h("b", { text: due }), h("span", { text: "goal date" })) : null));
+    }
   }
-  $("goal-edit").textContent = "Edit";
-  const range = { from: parseDate(goal.fromDate), to: parseDate(goal.toDate) };
-  const done = Number(sumHours(allHours.filter((h) => (h.status || "").toLowerCase() === "approved" && inRange(h, range))));
-  const pct = Math.min(100, Math.round((done / goal.targetHours) * 100));
-  const rangeLabel = goal.fromDate || goal.toDate
-    ? `${fmtDate(goal.fromDate) || "any"} → ${fmtDate(goal.toDate) || "any"}`
-    : "any time";
-  view.innerHTML = `
-    <div class="goal-done">
-      <span class="g-num"><b>${done}</b> / ${goal.targetHours} hrs</span>
-      <span class="g-range">${rangeLabel}</span>
-    </div>
-    <div class="progress"><i style="width:${pct}%"></i></div>
-    <div class="goal-foot">${pct}% there${pct >= 100 ? " — goal reached! 🎉" : `, ${(goal.targetHours - done).toFixed(1)} to go`}</div>`;
-}
-
-$("goal-edit").addEventListener("click", () => {
-  $("goal-view").classList.add("hidden");
-  $("goal-form").classList.remove("hidden");
-  $("goal-clear").classList.toggle("hidden", !goal);
-  $("goal-target").value = goal ? goal.targetHours : "";
-  $("goal-from").value = goal?.fromDate || "";
-  $("goal-to").value = goal?.toDate || "";
-});
-$("goal-cancel").addEventListener("click", renderGoal);
-$("goal-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const targetHours = Number($("goal-target").value);
-  if (!(targetHours > 0)) return;
-  await api("/api/goal", { method: "PUT", body: JSON.stringify({ targetHours, fromDate: $("goal-from").value || null, toDate: $("goal-to").value || null }) });
-  goal = { targetHours, fromDate: $("goal-from").value || null, toDate: $("goal-to").value || null };
-  renderGoal();
-});
-$("goal-clear").addEventListener("click", async () => {
-  await api("/api/goal", { method: "DELETE" });
-  goal = null; renderGoal();
-});
-
-// sum "H:MM" (or decimal) hours into a rounded total like "12.5"
-function sumHours(list) {
-  let mins = 0;
-  for (const h of list) {
-    const m = String(h.hours || "").match(/^(\d+):(\d+)$/);
-    if (m) mins += Number(m[1]) * 60 + Number(m[2]);
-    else if (/^\d+(\.\d+)?$/.test(h.hours || "")) mins += Math.round(Number(h.hours) * 60);
+  // range chips
+  const chips = $("range-chips"); chips.innerHTML = "";
+  for (const [id, label] of [["all", "All time"], ["year", "This year"], ["month", "This month"], ["30", "Last 30 days"]]) {
+    chips.append(h("button", { class: "chip-btn" + (range === id ? " on" : ""), text: label, onclick: () => { range = id; renderHours(); } }));
   }
-  const hrs = mins / 60;
-  return Number.isInteger(hrs) ? String(hrs) : hrs.toFixed(1);
+  // list
+  const items = allHours.filter((x) => inRange(x, rangeBounds(range)));
+  const approved = approvedOf(items);
+  $("hours-label").textContent = items.length
+    ? `${fmtHrs(Number(sumHours(approved)))} approved hrs · ${items.length - approved.length} pending`
+    : "Recent";
+  const body = $("hours-body"); body.innerHTML = "";
+  if (!items.length) { body.append(h("div", { class: "empty", text: allHours.length ? "No hours in this range." : "No hours logged yet." })); return; }
+  body.append(h("div", { class: "card" }, items.map((x) => {
+    const st = (x.status || "").toLowerCase();
+    const kind = st === "approved" ? "ok" : st === "pending" || !st ? "wait" : "done";
+    return h("div", { class: "hrow" },
+      h("div", { class: "body" }, h("b", { text: x.activity }), h("span", { text: fmtShort(x.dateVolunteered) || x.dateVolunteered || "" })),
+      h("span", { class: "st " + kind }, h("span", { class: "dot" }), x.status || "Pending"),
+      h("span", { class: "hrs", text: fmtHrs(Number(sumHours([x]))) }));
+  })));
+}
+$("goal-edit").addEventListener("click", editGoal);
+function editGoal() {
+  const target = h("input", { type: "number", min: "1", step: "0.5", inputmode: "decimal", value: goal ? goal.targetHours : "", required: true });
+  const from = h("input", { type: "date", value: goal?.fromDate || "" });
+  const to = h("input", { type: "date", value: goal?.toDate || "" });
+  const form = h("form", { class: "form-grid", onsubmit: async (e) => {
+    e.preventDefault();
+    const targetHours = Number(target.value);
+    if (!(targetHours > 0)) return;
+    const r = await api("/api/goal", { method: "PUT", body: JSON.stringify({ targetHours, fromDate: from.value || null, toDate: to.value || null }) });
+    if (r.status !== 200) return toast(r.body.error || "Couldn't save the goal.");
+    goal = { targetHours, fromDate: from.value || null, toDate: to.value || null };
+    closeSheet(); renderHours();
+  } },
+    h("label", { class: "field" }, h("span", { text: "Hours I want to reach" }), target),
+    h("div", { class: "two" },
+      h("label", { class: "field" }, h("span", { text: "Counting from" }), from),
+      h("label", { class: "field" }, h("span", { text: "Goal date" }), to)),
+    h("button", { class: "btn primary block", type: "submit", text: "Save goal" }),
+    goal ? h("button", { class: "btn block", type: "button", text: "Remove goal", onclick: async () => {
+      await api("/api/goal", { method: "DELETE" }); goal = null; closeSheet(); renderHours();
+    } }) : null);
+  openSheet(h("h2", { id: "sheet-title", text: goal ? "Edit your goal" : "Set an hours goal" }),
+    h("p", { class: "org", text: "Only approved hours count toward it." }), form);
+  setTimeout(() => target.focus(), 50);
+}
+// Everyday: a progress ring.
+function gauge(p, big, small) {
+  const C = 2 * Math.PI * 68;
+  const g = h("div", { class: "gauge" });
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 160 160"); s.setAttribute("aria-hidden", "true");
+  s.innerHTML = `<circle cx="80" cy="80" r="68" fill="none" stroke="var(--line-2)" stroke-width="14"/>` +
+    (p > 0 ? `<circle cx="80" cy="80" r="68" fill="none" stroke="var(--accent)" stroke-width="14" stroke-linecap="round" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - p)).toFixed(1)}" transform="rotate(-90 80 80)"/>` : "");
+  g.append(s, h("div", { class: "num" }, h("b", { text: big }), h("span", { text: small })));
+  return g;
+}
+// Departures: sand falls from top to bottom as hours add up. Bulbs are
+// triangles, so heights follow a square root to keep the sand amount honest.
+function hourglass(p) {
+  const H = 126, W = 70, f = (n) => n.toFixed(1);
+  const hTop = H * Math.sqrt(1 - p), wTop = (W * hTop) / H;
+  const hBot = H * (1 - Math.sqrt(1 - p)), wBot = (W * (H - hBot)) / H;
+  const top = p >= 1 ? "" : `<polygon points="${f(100 - wTop)},${f(140 - hTop)} ${f(100 + wTop)},${f(140 - hTop)} 100,140" fill="var(--accent)"/>`;
+  const bot = p <= 0 ? "" : `<polygon points="30,266 170,266 ${f(100 + wBot)},${f(266 - hBot)} ${f(100 - wBot)},${f(266 - hBot)}" fill="var(--accent)"/>`;
+  const stream = p > 0 && p < 1 ? `<rect x="99" y="140" width="2" height="${f(126 - hBot)}" fill="var(--accent)" opacity="0.85"/>` : "";
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 200 280"); s.setAttribute("class", "hourglass");
+  s.setAttribute("role", "img"); s.setAttribute("aria-label", `${Math.round(p * 100)}% of your hours goal`);
+  s.innerHTML = `<rect x="18" y="0" width="164" height="14" rx="5" fill="var(--line)"/><rect x="18" y="266" width="164" height="14" rx="5" fill="var(--line)"/>` +
+    `<polygon points="30,14 170,14 100,140" fill="rgba(255,255,255,0.035)"/><polygon points="100,140 170,266 30,266" fill="rgba(255,255,255,0.035)"/>` +
+    top + bot + stream +
+    `<polygon points="30,14 170,14 100,140 170,266 30,266 100,140" fill="none" stroke="#3A4258" stroke-width="3" stroke-linejoin="round"/>`;
+  return s;
 }
 
-// date helpers: MyImpactPage uses M/D/YYYY; goal inputs use YYYY-MM-DD
-function parseDate(s) {
-  if (!s) return null;
-  let m = String(s).match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (m) return new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2]));
-  m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return null;
+// ---------- alerts ----------
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DAY_FULL = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+let alertDays = null;
+const localTz = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return null; } };
+async function loadAlerts() {
+  const [d, f] = await Promise.all([api("/api/alert-days"), api("/api/alerts")]);
+  if (d.status === 401) return logout();
+  alertDays = (d.body.days || []).reduce((m, x) => ((m[x.dow] = x.level), m), {});
+  renderAlertDays();
+  const feed = $("feed"); feed.innerHTML = "";
+  const items = (f.body.items || []).slice(0, 8);
+  if (!items.length) feed.append(h("div", { class: "empty", text: "No alerts yet." }));
+  else feed.append(h("div", { class: "card" }, items.map((a) =>
+    h("a", { class: "feed-item", href: a.url, target: "_blank", rel: "noopener" },
+      h("b", { text: a.title }), h("span", { text: `${a.body} · ${timeAgo(a.createdAt)}` })))));
+  pushState();
 }
-const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0);
-const endOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59);
-function fmtDate(s) {
-  const d = parseDate(s);
-  return d ? d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) : null;
+function renderAlertDays() {
+  if (!alertDays) return;
+  const host = $("alert-days"); host.innerHTML = "";
+  const bars = $("alert-bars"); bars.innerHTML = "";
+  for (let dow = 0; dow < 7; dow++) {
+    const lv = alertDays[dow] || "normal";
+    const seg = h("div", { class: "seg", role: "group", "aria-label": `${DAY_FULL[dow]} alerts` });
+    for (const [id, label] of [["push", "Push"], ["normal", "Normal"], ["none", "Off"]]) {
+      seg.append(h("button", { class: (lv === id ? "on " : "") + id, "aria-pressed": String(lv === id), text: label, onclick: () => setDayLevel(dow, id) }));
+    }
+    host.append(h("div", { class: "day" }, h("span", { text: DAY_NAMES[dow] }), seg));
+    const lit = lv === "push" ? "lit-push" : lv === "normal" ? "lit-normal" : "";
+    bars.append(h("div", { class: "col" + (lv === "none" ? " off" : "") },
+      h("div", { class: "sig" }, h("i", { class: lv === "none" ? "" : lit }), h("i", { class: lv === "none" ? "" : lit }), h("i", { class: lv === "push" ? lit : "" })),
+      h("span", { text: DAY_NAMES[dow][0] })));
+  }
 }
-
-// ---------- settings ----------
-async function loadSettings() {
-  const { status, body } = await api("/api/me");
-  if (status === 401) return logout();
-  $("who").textContent = body.username || "—";
-  $("status-line").textContent = body.disconnected
-    ? "Login stopped working — reconnect needed."
-    : "Connected, checking every few minutes.";
-  $("last-check").textContent = body.lastCheckedAt ? timeAgo(body.lastCheckedAt) : "not yet";
+let saveTimer = null;
+function setDayLevel(dow, level) {
+  alertDays[dow] = level;
+  renderAlertDays();
+  $("alert-days-note").textContent = "Saving…";
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(async () => {
+    const days = Object.keys(alertDays).map((d) => ({ dow: Number(d), level: alertDays[d] }));
+    const { status } = await api("/api/alert-days", { method: "PUT", body: JSON.stringify({ days, tz: localTz() }) });
+    $("alert-days-note").textContent = status === 200 ? "Saved." : "Couldn't save. Try again.";
+  }, 400);
 }
-$("delete-btn").addEventListener("click", async () => {
-  if (!confirm("Delete your saved login and all your data? This can't be undone.")) return;
-  await api("/api/account", { method: "DELETE" });
-  logout();
-});
-$("test-push").addEventListener("click", () => api("/api/push/test", { method: "POST" }));
 
 // ---------- push ----------
-async function enablePush(noteEl, done) {
-  const note = (msg) => { if (noteEl) { noteEl.classList.remove("hidden"); noteEl.textContent = msg; } else alert(msg); };
+async function pushState() {
+  const el = $("push-state");
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-    return note("This browser can't do push. On iPhone, add the app to your Home Screen first.");
+    el.textContent = "This browser can't get alerts. On iPhone, add VolunTrack to your Home Screen, then open it from there.";
+    return;
+  }
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg && (await reg.pushManager.getSubscription());
+    if (sub && Notification.permission === "granted") {
+      el.textContent = "Alerts are on for this phone.";
+      $("enable-push").textContent = "Alerts on";
+    }
+  } catch {}
+}
+$("enable-push").addEventListener("click", async () => {
+  const el = $("push-state");
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    return (el.textContent = "This browser can't get alerts. On iPhone, add VolunTrack to your Home Screen first.");
   }
   const perm = await Notification.requestPermission();
-  if (perm !== "granted") return note("Notifications are blocked. Turn them on in your browser settings.");
+  if (perm !== "granted") return (el.textContent = "Notifications are blocked. Turn them on in your phone's settings for this app.");
   const reg = await navigator.serviceWorker.register("sw.js");
   await navigator.serviceWorker.ready;
   const { body } = await api("/api/push/key");
-  if (!body.key) return note("Push isn't set up on the server yet.");
+  if (!body.key) return (el.textContent = "Alerts aren't set up on the server yet.");
   const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(body.key) });
   await api("/api/push/subscribe", { method: "POST", body: JSON.stringify({ subscription: sub }) });
-  note("Phone alerts are on for this device.");
-  if (done) done();
-}
-$("enable-push").addEventListener("click", () => enablePush($("push-note")));
-$("settings-push").addEventListener("click", () => enablePush(null));
+  el.textContent = "Alerts are on for this phone.";
+  $("enable-push").textContent = "Alerts on";
+});
+$("test-push").addEventListener("click", async () => {
+  const { body } = await api("/api/push/test", { method: "POST" });
+  toast(body.sent ? "Test sent. Check your phone." : "No phone has alerts on yet.");
+});
 function b64ToU8(base64) {
-  const pad = "=".repeat((4 - (base64.length % 4)) % 4);
-  const raw = atob((base64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  const p = "=".repeat((4 - (base64.length % 4)) % 4);
+  const raw = atob((base64 + p).replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
 }
 
-// ---------- util ----------
+// ---------- helpers ----------
+// MyImpactPage dates are M/D/YYYY; date inputs are YYYY-MM-DD.
+function parseDate(s) {
+  if (!s) return null;
+  let m = String(s).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) return new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2]));
+  m = String(s).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const d = new Date(s);
+  return isNaN(d) ? null : d;
+}
+function fmtShort(s) {
+  const d = parseDate(s);
+  return d ? d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+}
+const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+const endOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
+// Sum "H:MM" (or decimal) hours.
+function sumHours(list) {
+  let mins = 0;
+  for (const x of list) {
+    const v = String(x.hours || "");
+    const m = v.match(/^(\d+):(\d+)$/);
+    if (m) mins += Number(m[1]) * 60 + Number(m[2]);
+    else if (/^\d+(\.\d+)?$/.test(v)) mins += Math.round(Number(v) * 60);
+  }
+  return String(Math.round((mins / 60) * 10) / 10);
+}
+const fmtHrs = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 function timeAgo(iso) {
   const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
   if (s < 60) return "just now";
@@ -524,6 +793,8 @@ function timeAgo(iso) {
   return `${Math.floor(s / 86400)} days ago`;
 }
 
-// ---------- boot ----------
+// ---------- start ----------
+applyTheme(false);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 if (token) enterApp();
-else { $("gate").classList.remove("hidden"); }
+else $("gate").classList.remove("hidden");

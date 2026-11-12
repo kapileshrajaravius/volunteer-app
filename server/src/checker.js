@@ -9,6 +9,38 @@ import { decryptSecret } from "./crypto.js";
 import { describe, findChanges } from "./diff.js";
 import { sendToUser } from "./push.js";
 
+// Where the web app lives, so a "normal" alert can open the app instead of
+// MyImpactPage. Falls back to the first allowed origin, then to "/".
+const APP_ORIGIN = (
+  process.env.APP_ORIGIN ||
+  (process.env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean)[0] ||
+  ""
+).replace(/\/$/, "");
+const appUrl = (guid) => (APP_ORIGIN ? `${APP_ORIGIN}/?opp=${encodeURIComponent(guid)}` : "/");
+
+// A push day keeps re-alerting every check until the shift is gone. This caps
+// how many times, so an always-open (flexible) activity can't nag forever.
+const PUSH_NAG_MAX = Number(process.env.PUSH_NAG_MAX || 24); // ~2h at 5-min checks
+const DOW = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+// Today's weekday (0=Sun..6=Sat) in the user's own timezone, so "Saturday"
+// means their Saturday, not the server's.
+function todayDow(tz) {
+  try {
+    const name = new Intl.DateTimeFormat("en-US", { timeZone: tz || "America/Chicago", weekday: "short" }).format(new Date());
+    return DOW[name] ?? new Date().getDay();
+  } catch {
+    return new Date().getDay();
+  }
+}
+
+// The alert level for a user right now: 'push' | 'normal' | 'none'. Defaults to
+// 'normal' for any day they haven't set.
+export function levelForToday(db, user) {
+  const row = db.prepare("SELECT level FROM notify_schedule WHERE user_id = ? AND dow = ?").get(user.id, todayDow(user.tz));
+  return row?.level || "normal";
+}
+
 // Signed-in sessions, in memory only (never saved to disk). Reused across
 // ticks so a working session avoids a fresh login every 5 minutes.
 const sessions = new Map();
@@ -74,9 +106,11 @@ export async function populateMeta(db, user, guids) {
   }
 }
 
-// Saves a user's new list and alerts them about anything new. Exported so the
-// connect endpoint can store the first list right away (notify: false).
-export async function applyList(db, userId, list, { notify = true } = {}) {
+// Saves a user's new list and alerts them about anything new. `user` may be a
+// full row or just an id (the connect endpoint passes an id with notify:false).
+// Exported so the connect endpoint can store the first list right away.
+export async function applyList(db, user, list, { notify = true } = {}) {
+  const userId = typeof user === "object" ? user.id : user;
   const previous = db.prepare("SELECT guid, shifts FROM seen WHERE user_id = ?").all(userId);
   const changes = findChanges(previous, list);
 
@@ -93,6 +127,7 @@ export async function applyList(db, userId, list, { notify = true } = {}) {
     db.prepare(
       "UPDATE users SET last_checked_at = datetime('now'), disconnected_at = NULL WHERE id = ?",
     ).run(userId);
+    // The in-app feed always records what's new, whatever the alert level.
     for (const c of changes) {
       const { title, body } = describe(c);
       db.prepare("INSERT INTO alerts (user_id, guid, title, body) VALUES (?, ?, ?, ?)").run(
@@ -106,12 +141,51 @@ export async function applyList(db, userId, list, { notify = true } = {}) {
   }
 
   if (notify) {
-    for (const c of changes) {
-      const { title, body } = describe(c);
-      await sendToUser(db, userId, { title, body, url: detailsUrl(c.item.guid), tag: c.item.guid });
-    }
+    const row = typeof user === "object" && "tz" in user ? user : db.prepare("SELECT * FROM users WHERE id = ?").get(userId);
+    await notifyAndNag(db, row, list, changes);
   }
   return changes;
+}
+
+// Delivers phone alerts for this check according to the user's level for today,
+// and keeps the "nag until gone" list in sync on push days.
+async function notifyAndNag(db, user, list, changes) {
+  const level = levelForToday(db, user);
+  const openGuids = new Set(list.map((r) => r.guid));
+
+  // Whatever the level, stop tracking anything that's no longer open.
+  for (const n of db.prepare("SELECT guid FROM nag WHERE user_id = ?").all(user.id)) {
+    if (!openGuids.has(n.guid)) db.prepare("DELETE FROM nag WHERE user_id = ? AND guid = ?").run(user.id, n.guid);
+  }
+
+  if (level === "none") return;
+
+  if (level === "normal") {
+    // One alert per change. Tapping opens the app, not MyImpactPage.
+    for (const c of changes) {
+      const { title, body } = describe(c);
+      await sendToUser(db, user.id, { title, body, url: appUrl(c.item.guid), tag: c.item.guid });
+    }
+    return;
+  }
+
+  // level === "push": start nagging about anything new, then re-alert every
+  // open thing we're nagging about. Tapping goes straight to MyImpactPage.
+  for (const c of changes) {
+    const { title, body } = describe(c);
+    db.prepare(
+      `INSERT INTO nag (user_id, guid, title, body, count) VALUES (?, ?, ?, ?, 0)
+       ON CONFLICT(user_id, guid) DO UPDATE SET title = excluded.title, body = excluded.body`,
+    ).run(user.id, c.item.guid, title, body);
+  }
+
+  const active = db.prepare("SELECT guid, title, body, count FROM nag WHERE user_id = ? ORDER BY created_at LIMIT 10").all(user.id);
+  for (const n of active) {
+    if (n.count >= PUSH_NAG_MAX) continue; // hit the cap; leave the row until it's gone
+    const more = n.count > 0 ? " — still open, tap to grab it." : "";
+    await sendToUser(db, user.id, { title: n.title, body: n.body + more, url: detailsUrl(n.guid), tag: n.guid, renotify: true });
+    db.prepare("UPDATE nag SET count = count + 1, last_pushed_at = datetime('now') WHERE user_id = ? AND guid = ?").run(user.id, n.guid);
+  }
 }
 
 export async function runCheck(db, { gapMs = 3000 } = {}) {
@@ -127,7 +201,7 @@ export async function runCheck(db, { gapMs = 3000 } = {}) {
       summary.users++;
       try {
         const list = await listForUser(user);
-        const changes = await applyList(db, user.id, list);
+        const changes = await applyList(db, user, list);
         summary.alerts += changes.length;
       } catch (err) {
         if (err instanceof BIError && err.code === "BAD_CREDENTIALS") {

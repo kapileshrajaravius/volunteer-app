@@ -77,6 +77,7 @@ export function createApi(db) {
 
     const username = typeof req.body?.username === "string" ? req.body.username.trim().toLowerCase() : "";
     const password = typeof req.body?.password === "string" ? req.body.password : "";
+    const tz = typeof req.body?.tz === "string" ? req.body.tz.slice(0, 64) : null;
     if (!username || !password || username.length > 200 || password.length > 200) {
       return fail(res, 400, "INVALID");
     }
@@ -96,10 +97,11 @@ export function createApi(db) {
 
     const sealed = encryptSecret(password);
     db.prepare(
-      `INSERT INTO users (username, password_cipher, password_iv) VALUES (?, ?, ?)
+      `INSERT INTO users (username, password_cipher, password_iv, tz) VALUES (?, ?, ?, ?)
        ON CONFLICT(username) DO UPDATE SET password_cipher = excluded.password_cipher,
-         password_iv = excluded.password_iv, disconnected_at = NULL`,
-    ).run(username, sealed.cipher, sealed.iv);
+         password_iv = excluded.password_iv, disconnected_at = NULL,
+         tz = COALESCE(excluded.tz, users.tz)`,
+    ).run(username, sealed.cipher, sealed.iv, tz);
     const user = db.prepare("SELECT id FROM users WHERE username = ?").get(username);
 
     rememberSession(user.id, jar);
@@ -240,6 +242,40 @@ export function createApi(db) {
       .all(req.user.id)
       .map((r) => ({ ...r, createdAt: r.createdAt + "Z", url: detailsUrl(r.guid) }));
     res.json({ ok: true, items: rows });
+  });
+
+  // Per-weekday alert levels. Defaults to 'normal' for any day not set.
+  const LEVELS = new Set(["push", "normal", "none"]);
+  app.get("/api/alert-days", auth, (req, res) => {
+    const rows = db.prepare("SELECT dow, level FROM notify_schedule WHERE user_id = ?").all(req.user.id);
+    const byDow = new Map(rows.map((r) => [r.dow, r.level]));
+    const days = Array.from({ length: 7 }, (_, dow) => ({ dow, level: byDow.get(dow) || "normal" }));
+    res.json({ ok: true, days, tz: req.user.tz || null });
+  });
+
+  app.put("/api/alert-days", auth, (req, res) => {
+    const days = Array.isArray(req.body?.days) ? req.body.days : null;
+    if (!days) return res.status(400).json({ ok: false, error: "Send the seven days." });
+    const tz = typeof req.body?.tz === "string" ? req.body.tz.slice(0, 64) : null;
+    db.exec("BEGIN");
+    try {
+      const up = db.prepare(
+        `INSERT INTO notify_schedule (user_id, dow, level) VALUES (?, ?, ?)
+         ON CONFLICT(user_id, dow) DO UPDATE SET level = excluded.level`,
+      );
+      for (const d of days) {
+        const dow = Number(d?.dow);
+        const level = d?.level;
+        if (!Number.isInteger(dow) || dow < 0 || dow > 6 || !LEVELS.has(level)) continue;
+        up.run(req.user.id, dow, level);
+      }
+      if (tz) db.prepare("UPDATE users SET tz = ? WHERE id = ?").run(tz, req.user.id);
+      db.exec("COMMIT");
+    } catch (err) {
+      db.exec("ROLLBACK");
+      return res.status(500).json({ ok: false, error: "Couldn't save." });
+    }
+    res.json({ ok: true });
   });
 
   app.get("/api/push/key", (_req, res) => res.json({ ok: true, key: publicKey() }));
