@@ -7,7 +7,7 @@ echo "▶ VolunTrack deploy — $(pwd)"
 # 1) Commit anything new and push to GitHub
 if [ -n "$(git status --porcelain)" ]; then
   git add -A
-  git commit -m "Redesign: Everyday + Departures themes, alert days, calendar export"
+  git commit -m "Add Dark theme and per-theme app icons"
   echo "✓ committed"
 else
   echo "• nothing new to commit"

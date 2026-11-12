@@ -63,6 +63,38 @@
   color-scheme: dark;
 }
 
+/* Dark ("Ink"): the Everyday layout, at night. */
+[data-theme="ink"] {
+  --bg: #111214;
+  --surface: #1B1C20;
+  --surface-2: #26282D;
+  --ink: #F4F3EF;
+  --ink-2: #CDCFD5;
+  --muted: #9A9EA8;
+  --line: #2C2E34;
+  --line-2: #26282D;
+  --accent: #F07A2E;
+  --on-accent: #111214;
+  --tab-bg: rgba(17, 18, 20, 0.92);
+  --display: "Plus Jakarta Sans", Inter, system-ui, sans-serif;
+  --body: Inter, system-ui, sans-serif;
+  --label: Inter, system-ui, sans-serif;
+  --radius: 16px;
+  --scrim: rgba(0, 0, 0, 0.55);
+  --hero-bg: #26282D;
+  --hero-ink: #F4F3EF;
+  --hero-muted: #A8ACB5;
+  --hero-btn: #34363C;
+
+  --c-new-bg: rgba(240, 122, 46, 0.16); --c-new: #FDBA8C;
+  --c-flex-bg: rgba(96, 165, 250, 0.16); --c-flex: #93C5FD;
+  --c-open-bg: rgba(74, 222, 128, 0.14); --c-open: #86EFAC;
+  --c-done-bg: #26282D; --c-done: #9A9EA8;
+  --c-wait-bg: rgba(250, 204, 21, 0.14); --c-wait: #FDE68A;
+  color-scheme: dark;
+}
+[data-theme="ink"] .err { color: #FCA5A5; }
+
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
 body {
@@ -78,7 +110,7 @@ button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: var(--accent); }
 .hidden { display: none !important; }
-[data-theme="everyday"] .dep-only { display: none !important; }
+:root:not([data-theme="departures"]) .dep-only { display: none !important; }
 [data-theme="departures"] .ev-only { display: none !important; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -388,7 +420,7 @@ a { color: var(--accent); }
 .tab { display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 50px; padding: 4px 0; border: 0; background: none; color: var(--muted); font-size: 11px; font-weight: 600; }
 .tab svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 .tab.active { color: var(--accent); }
-[data-theme="everyday"] .dep-icon, [data-theme="departures"] .ev-icon { display: none; }
+:root:not([data-theme="departures"]) .dep-icon, [data-theme="departures"] .ev-icon { display: none; }
 
 /* ---------- calendar menu, toast, flash ---------- */
 .cal-wrap { position: relative; }

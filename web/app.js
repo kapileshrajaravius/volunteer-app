@@ -60,14 +60,21 @@ function toast(msg) {
 // ---------- themes ----------
 const ACCENTS = {
   everyday: ["#C2410C", "#1D4ED8", "#15803D", "#7C3AED"],
+  ink: ["#F07A2E", "#60A5FA", "#4ADE80", "#A78BFA"],
   departures: ["#FFC23D", "#7CC7FF", "#5BE49B", "#FF7A59"],
 };
-const BG = { everyday: "#F4F3EF", departures: "#07090F" };
+const BG = { everyday: "#F4F3EF", ink: "#111214", departures: "#07090F" };
+// Each look has its own app icon (A light, B ink, C departures).
+const ICONS = { everyday: "light", ink: "ink", departures: "departures" };
 const LABELS = {
   everyday: { open: "Open", shifts: "My shifts", hours: "Hours", alerts: "Alerts", shiftsTitle: "My shifts" },
+  ink: { open: "Open", shifts: "My shifts", hours: "Hours", alerts: "Alerts", shiftsTitle: "My shifts" },
   departures: { open: "Board", shifts: "Passes", hours: "Hours", alerts: "Alerts", shiftsTitle: "My passes" },
 };
-const theme = () => (store.get("voluntrack.theme", "everyday") === "departures" ? "departures" : "everyday");
+const theme = () => {
+  const t = store.get("voluntrack.theme", "everyday");
+  return t === "departures" || t === "ink" ? t : "everyday";
+};
 const dep = () => theme() === "departures";
 const accent = () => {
   const saved = store.get("voluntrack.accent." + theme(), "");
@@ -80,6 +87,8 @@ function applyTheme(rerender = true) {
   root.style.setProperty("--accent", accent());
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", BG[t]);
+  $("touch-icon").setAttribute("href", `icon-${ICONS[t]}-180.png`);
+  $("fav-icon").setAttribute("href", `icon-${ICONS[t]}-192.png`);
   document.querySelectorAll("[data-label]").forEach((el) => { el.textContent = LABELS[t][el.dataset.label]; });
   $("shifts-title").textContent = LABELS[t].shiftsTitle;
   flapText($("flap-open"), "DEPARTURES");
