@@ -15,6 +15,8 @@ struct ShiftAttributes: ActivityAttributes {
     var accentHex: String
     /// The look: "everyday", "ink" or "departures".
     var theme: String
+    /// Set for a "Try it" preview: when the preview is over.
+    var previewEnds: Date? = nil
 }
 
 extension Color {

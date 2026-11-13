@@ -938,6 +938,7 @@ async function syncNative() {
   sendShiftsToNative();
 }
 window.vtToast = (msg) => toast(msg);
+$("try-live").addEventListener("click", () => toNative({ type: "previewLiveActivity" }));
 // Called by the app when a tab comes back on screen: pick up a sign-in or
 // theme change made in another tab, and refresh the data.
 window.vtResume = () => {

@@ -93,6 +93,13 @@ final class AppModel: ObservableObject {
             }
             ShiftSync.shared.update(items)
 
+        case "previewLiveActivity":
+            if ShiftSync.shared.startPreview() {
+                showBanner("Live Activity on. Go to your Home Screen or lock your phone")
+            } else {
+                showBanner("Turn on Live Activities in Settings → VolunTrack")
+            }
+
         case "addEvent":
             let iso = ISO8601DateFormatter()
             iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]

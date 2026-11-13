@@ -7,7 +7,7 @@ echo "▶ VolunTrack deploy — $(pwd)"
 # 1) Commit anything new and push to GitHub
 if [ -n "$(git status --porcelain)" ]; then
   git add -A
-  git commit -m "Alerts open the shift in the app"
+  git commit -m "Try-it button for the Live Activity"
   echo "✓ committed"
 else
   echo "• nothing new to commit"

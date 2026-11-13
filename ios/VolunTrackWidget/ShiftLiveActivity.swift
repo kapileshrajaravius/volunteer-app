@@ -42,7 +42,7 @@ struct ShiftLiveActivity: Widget {
                 Image(systemName: "hourglass")
                     .foregroundStyle(accent)
             } compactTrailing: {
-                Countdown(state: context.state, size: 14, mono: dep)
+                Countdown(state: context.state, size: 14, mono: dep, compact: true)
                     .frame(maxWidth: 58)
                     .foregroundStyle(accent)
             } minimal: {
@@ -78,6 +78,13 @@ struct LockScreenView: View {
                 Text(dep ? "NEXT DEPARTURE" : "Next shift")
                     .font(dep ? .system(size: 11, weight: .bold, design: .monospaced) : .caption.weight(.semibold))
                     .foregroundStyle(.secondary)
+                if context.attributes.previewEnds != nil {
+                    Text(context.isStale ? "Preview ended" : "Preview")
+                        .font(.caption2.weight(.semibold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(.quaternary, in: Capsule())
+                }
                 Spacer()
                 Text(timeRange(context.state))
                     .font(dep ? .system(size: 11, design: .monospaced) : .caption)
@@ -122,22 +129,34 @@ struct DarkIf: ViewModifier {
     }
 }
 
-/// Counts down to the start. Once the shift has started it says "Now".
+/// Counts down to the start. More than a day out it reads "2 days, 3 hr";
+/// in the small Dynamic Island spot it shortens to "2d". Once started: "Now".
 struct Countdown: View {
     let state: ShiftAttributes.ContentState
     let size: CGFloat
     let mono: Bool
+    var compact: Bool = false
 
     var body: some View {
         let now = Date()
-        if state.start > now {
+        let left = state.start.timeIntervalSince(now)
+        let font = Font.system(size: size, weight: .bold, design: mono ? .monospaced : .rounded)
+        if left <= 0 {
+            Text("Now").font(font)
+        } else if left > 86400 {
+            if compact {
+                Text("\(Int(left / 86400))d").font(font)
+            } else {
+                Text(state.start, style: .relative)
+                    .font(font)
+                    .multilineTextAlignment(.trailing)
+                    .minimumScaleFactor(0.6)
+            }
+        } else {
             Text(timerInterval: now...state.start, countsDown: true, showsHours: true)
-                .font(.system(size: size, weight: .bold, design: mono ? .monospaced : .rounded))
+                .font(font)
                 .monospacedDigit()
                 .multilineTextAlignment(.trailing)
-        } else {
-            Text("Now")
-                .font(.system(size: size, weight: .bold, design: mono ? .monospaced : .rounded))
         }
     }
 }

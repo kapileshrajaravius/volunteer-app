@@ -37,7 +37,10 @@ final class ShiftSync {
     func sync() {
         let now = Date()
         let next = shifts.filter { $0.end > now }.min { $0.start < $1.start }
-        let running = Activity<ShiftAttributes>.activities
+        let all = Activity<ShiftAttributes>.activities
+        // Previews live for their hour, then go away the next time this runs.
+        endAll(all.filter { ($0.attributes.previewEnds ?? .distantFuture) <= now })
+        let running = all.filter { $0.attributes.previewEnds == nil }
 
         guard let next, now >= next.start.addingTimeInterval(-Self.lead) else {
             endAll(running)
@@ -62,6 +65,30 @@ final class ShiftSync {
             staleDate: next.end
         )
         _ = try? Activity.request(attributes: attributes, content: content, pushType: nil)
+    }
+
+    /// "Try it": shows the next booked shift (or a sample) for one hour.
+    /// Returns false if Live Activities are turned off for VolunTrack.
+    func startPreview() -> Bool {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return false }
+        let now = Date()
+        endAll(Activity<ShiftAttributes>.activities.filter { $0.attributes.previewEnds != nil })
+        let next = shifts.filter { $0.start > now }.min { $0.start < $1.start }
+            ?? ShiftInfo(name: "Sample shift", org: "No shifts booked yet",
+                         start: now.addingTimeInterval(2 * 3600), end: now.addingTimeInterval(3.5 * 3600))
+        let ends = now.addingTimeInterval(3600)
+        let attributes = ShiftAttributes(
+            name: next.name,
+            org: next.org,
+            accentHex: AppModel.shared.accentHex,
+            theme: AppModel.shared.theme,
+            previewEnds: ends
+        )
+        let content = ActivityContent(
+            state: ShiftAttributes.ContentState(start: next.start, end: next.end),
+            staleDate: ends
+        )
+        return (try? Activity.request(attributes: attributes, content: content, pushType: nil)) != nil
     }
 
     private func endAll(_ list: [Activity<ShiftAttributes>]) {
