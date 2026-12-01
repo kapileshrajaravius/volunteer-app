@@ -358,6 +358,14 @@ function renderWeek() {
   if (open.length) body.append(rail(open.slice(0, 10).map((o) => coverCard(o, isRecent(o) ? "NEW" : null))));
   else body.append(h("div", { class: "quiet", text: "No open shifts here yet. You'll get an alert when one drops." }));
   body.append(h("button", { class: "see-all", text: "See all my shifts ›", onclick: () => go("shifts") }));
+  // Two groups: your booked shifts (with "See all" right under them), then open shifts.
+  const kids = [...body.children];
+  const split = kids.findIndex((k, i) => i > 0 && k.classList.contains("sec"));
+  const seeAll = kids.find((k) => k.classList.contains("see-all"));
+  const a = h("div", { class: "wk-a" }), b = h("div", { class: "wk-b" });
+  kids.forEach((k, i) => { if (k !== seeAll) (split > 0 && i >= split ? b : a).append(k); });
+  if (seeAll) a.append(seeAll);
+  body.replaceChildren(a, b);
 }
 
 // ---------- open shifts ----------
