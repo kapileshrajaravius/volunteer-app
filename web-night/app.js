@@ -300,7 +300,7 @@ async function loadWeek() {
   const [o, sc, m] = await Promise.all([api("/api/opportunities"), api("/api/schedule"), api("/api/me")]);
   if (o.status === 401 || sc.status === 401) return logout();
   opps = o.body.items || [];
-  booked = (sc.body.items || []).map((x) => ({ ...x, cal: calDates(x) }));
+  booked = (sc.body.items || []).map(tidyShift);
   booked.sort((a, b) => (a.cal ? a.cal.start : Infinity) - (b.cal ? b.cal.start : Infinity));
   if (m.body) me = m.body;
   sendShiftsToNative();
@@ -633,7 +633,7 @@ async function loadShifts() {
   body.innerHTML = ""; body.append(h("div", { class: "empty", text: "Loading…" }));
   const { status, body: data } = await api("/api/schedule");
   if (status === 401) return logout();
-  booked = (data.items || []).map((s) => ({ ...s, cal: calDates(s) }));
+  booked = (data.items || []).map(tidyShift);
   booked.sort((a, b) => (a.cal ? a.cal.start : Infinity) - (b.cal ? b.cal.start : Infinity));
   sendShiftsToNative();
   renderShifts();
@@ -750,6 +750,12 @@ function openBooked(s) {
       h("button", { class: "btn", text: NATIVE ? "Add to Calendar" : "Apple Calendar", onclick: () => downloadIcs(s, s.cal) }),
       h("button", { class: "btn", text: "Google Calendar", onclick: () => window.open(googleCalUrl(s, s.cal), "_blank", "noopener") })) : null,
     actions, mip);
+}
+// MyImpactPage's start time can carry a trailing " - " from its own layout.
+function tidyShift(x) {
+  const t = (v) => (v ? String(v).replace(/\s*[-–]\s*$/, "").trim() || null : v);
+  const s = { ...x, start: t(x.start), end: t(x.end) };
+  return { ...s, cal: calDates(s) };
 }
 function whenBooked(s) {
   if (!s.cal) return "Flexible";
