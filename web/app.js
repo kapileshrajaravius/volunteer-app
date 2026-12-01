@@ -101,8 +101,8 @@ function applyTheme(rerender = true) {
   root.style.setProperty("--accent", accent());
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", BG[t]);
-  $("touch-icon").setAttribute("href", `icon-${ICONS[t]}-180.png`);
-  $("fav-icon").setAttribute("href", `icon-${ICONS[t]}-192.png`);
+  $("touch-icon").setAttribute("href", `icon-${ICONS[t]}-180.png?v=2`);
+  $("fav-icon").setAttribute("href", `icon-${ICONS[t]}-192.png?v=2`);
   document.querySelectorAll("[data-label]").forEach((el) => { el.textContent = LABELS[t][el.dataset.label]; });
   $("shifts-title").textContent = LABELS[t].shiftsTitle;
   flapText($("flap-open"), "DEPARTURES");
