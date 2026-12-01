@@ -2,7 +2,7 @@
 // Never log request bodies: they can contain a password.
 
 import express from "express";
-import { BIError, detailsUrl, readHours, readList, readOpportunityMeta, readSchedule, readShiftSlots, signIn, signUpForShift, signUpUnscheduled } from "./betterimpact.js";
+import { BIError, changeAssignment, detailsUrl, readHours, readList, readOpportunityMeta, readSchedule, readShiftSlots, signIn, signUpForShift, signUpUnscheduled } from "./betterimpact.js";
 import { encryptSecret, hashToken, newSessionToken } from "./crypto.js";
 import { applyList, forgetSession, populateMeta, rememberSession, withSession } from "./checker.js";
 import { publicKey, sendToUser } from "./push.js";
@@ -216,11 +216,34 @@ export function createApi(db) {
     }
   });
 
+  // Confirm, decline or cancel a booked shift. User-initiated only (the app
+  // asks you to tap twice).
+  app.post("/api/shift-action", auth, async (req, res) => {
+    const id = typeof req.body?.assignmentId === "string" ? req.body.assignmentId : "";
+    const action = req.body?.action;
+    if (!/^\d+$/.test(id) || !["confirm", "cancel"].includes(action)) return res.status(400).json({ ok: false, error: "Missing shift." });
+    try {
+      const result = await withSession(req.user, (jar) => changeAssignment(jar, id, action).then((r) => (r.reason === "SESSION" ? null : r)));
+      if (result.ok) return res.json({ ok: true });
+      const msg = {
+        GONE: "That shift isn't on your schedule anymore.",
+        ALREADY: "That shift is already confirmed.",
+        LOCKED: "MyImpactPage doesn't let you drop this one. Contact the organizer.",
+        REFUSED: "MyImpactPage said no. Try on MyImpactPage.",
+        UNCONFIRMED: "Couldn't confirm the change. Check MyImpactPage.",
+      }[result.reason] || "Couldn't change that shift.";
+      return res.status(409).json({ ok: false, error: msg, reason: result.reason });
+    } catch (err) {
+      const code = err instanceof BIError ? err.code : "UNREACHABLE";
+      fail(res, 502, code === "BAD_CREDENTIALS" ? "UNAUTHORIZED" : "UNREACHABLE");
+    }
+  });
+
   // Shifts booked but not done yet. Fetched live from the user's own session.
   app.get("/api/schedule", auth, async (req, res) => {
     try {
       const items = await withSession(req.user, readSchedule);
-      res.json({ ok: true, items });
+      res.json({ ok: true, items: items.map(({ confirmUrl, cancelUrl, ...s }) => s) });
     } catch (err) {
       const code = err instanceof BIError ? err.code : "UNREACHABLE";
       if (code === "BAD_CREDENTIALS") {

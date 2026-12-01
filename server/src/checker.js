@@ -149,38 +149,62 @@ export async function applyList(db, user, list, { notify = true } = {}) {
 
 // Delivers phone alerts for this check according to the user's level for today,
 // and keeps the "nag until gone" list in sync on push days.
+// The alert level for a shift follows the day(s) the shift is on. An activity
+// that spans several days uses the loudest of those days. Flexible activities
+// (no dates) use today's setting.
+const RANK = { none: 0, normal: 1, push: 2 };
+function parseMDY(s) {
+  const m = String(s || "").match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  return m ? new Date(Number(m[3]), Number(m[1]) - 1, Number(m[2])) : null;
+}
+export function levelForItem(db, user, item) {
+  const rows = db.prepare("SELECT dow, level FROM notify_schedule WHERE user_id = ?").all(user.id);
+  const byDow = new Map(rows.map((r) => [r.dow, r.level]));
+  const levelOf = (dow) => byDow.get(dow) || "normal";
+  const start = parseMDY(item?.startDate);
+  if (!start) return levelOf(todayDow(user.tz));
+  const end = parseMDY(item?.endDate) || start;
+  let best = "none";
+  for (let i = 0, d = new Date(start); d <= end && i < 7; i++, d.setDate(d.getDate() + 1)) {
+    const lv = levelOf(d.getDay());
+    if (RANK[lv] > RANK[best]) best = lv;
+  }
+  return best;
+}
+
+// Delivers phone alerts for this check. Each new shift is judged by its own
+// day: Push nags until it's gone (tap -> MyImpactPage), Normal alerts once
+// (tap -> the app), Off sends nothing.
 async function notifyAndNag(db, user, list, changes) {
-  const level = levelForToday(db, user);
-  const openGuids = new Set(list.map((r) => r.guid));
+  const byGuid = new Map(list.map((r) => [r.guid, r]));
 
-  // Whatever the level, stop tracking anything that's no longer open.
+  // Stop tracking anything that's no longer open.
   for (const n of db.prepare("SELECT guid FROM nag WHERE user_id = ?").all(user.id)) {
-    if (!openGuids.has(n.guid)) db.prepare("DELETE FROM nag WHERE user_id = ? AND guid = ?").run(user.id, n.guid);
+    if (!byGuid.has(n.guid)) db.prepare("DELETE FROM nag WHERE user_id = ? AND guid = ?").run(user.id, n.guid);
   }
 
-  if (level === "none") return;
-
-  if (level === "normal") {
-    // One alert per change. Tapping opens the app, not MyImpactPage.
-    for (const c of changes) {
-      const { title, body } = describe(c);
-      await sendToUser(db, user.id, { title, body, url: appUrl(c.item.guid), tag: c.item.guid });
-    }
-    return;
-  }
-
-  // level === "push": start nagging about anything new, then re-alert every
-  // open thing we're nagging about. Tapping goes straight to MyImpactPage.
   for (const c of changes) {
+    const level = levelForItem(db, user, c.item);
     const { title, body } = describe(c);
-    db.prepare(
-      `INSERT INTO nag (user_id, guid, title, body, count) VALUES (?, ?, ?, ?, 0)
-       ON CONFLICT(user_id, guid) DO UPDATE SET title = excluded.title, body = excluded.body`,
-    ).run(user.id, c.item.guid, title, body);
+    if (level === "normal") {
+      await sendToUser(db, user.id, { title, body, url: appUrl(c.item.guid), tag: c.item.guid });
+    } else if (level === "push") {
+      db.prepare(
+        `INSERT INTO nag (user_id, guid, title, body, count) VALUES (?, ?, ?, ?, 0)
+         ON CONFLICT(user_id, guid) DO UPDATE SET title = excluded.title, body = excluded.body`,
+      ).run(user.id, c.item.guid, title, body);
+    }
   }
 
+  // Re-alert every open Push shift (including ones that just appeared).
   const active = db.prepare("SELECT guid, title, body, count FROM nag WHERE user_id = ? ORDER BY created_at LIMIT 10").all(user.id);
   for (const n of active) {
+    const item = byGuid.get(n.guid);
+    if (!item || levelForItem(db, user, item) !== "push") {
+      // The day's setting changed away from Push: stop nagging.
+      db.prepare("DELETE FROM nag WHERE user_id = ? AND guid = ?").run(user.id, n.guid);
+      continue;
+    }
     if (n.count >= PUSH_NAG_MAX) continue; // hit the cap; leave the row until it's gone
     const more = n.count > 0 ? " — still open, tap to grab it." : "";
     await sendToUser(db, user.id, { title: n.title, body: n.body + more, url: detailsUrl(n.guid), tag: n.guid, renotify: true });

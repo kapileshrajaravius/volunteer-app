@@ -13,10 +13,10 @@ const $ = (id) => document.getElementById(id);
 // draws its own tab bar, and takes messages for the Live Activity, calendar and icon.
 const NATIVE = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.voluntrack);
 const toNative = (msg) => { try { window.webkit.messageHandlers.voluntrack.postMessage(msg); } catch {} };
-let INITIAL_VIEW = "open";
+let INITIAL_VIEW = null;
 try {
   const v = new URLSearchParams(location.search).get("view");
-  if (["open", "shifts", "hours", "alerts"].includes(v)) INITIAL_VIEW = v;
+  if (["week", "open", "shifts", "hours", "alerts"].includes(v)) INITIAL_VIEW = v;
 } catch {}
 if (NATIVE) document.documentElement.classList.add("native");
 const store = {
@@ -70,21 +70,21 @@ function toast(msg) {
 
 // ---------- themes ----------
 const ACCENTS = {
-  everyday: ["#C2410C", "#1D4ED8", "#15803D", "#7C3AED"],
+  everyday: ["#F5F5F7", "#B9C2FF", "#9EF0CF", "#FFB59A"],
   ink: ["#F07A2E", "#60A5FA", "#4ADE80", "#A78BFA"],
   departures: ["#FFC23D", "#7CC7FF", "#5BE49B", "#FF7A59"],
 };
-const BG = { everyday: "#F4F3EF", ink: "#111214", departures: "#07090F" };
+const BG = { everyday: "#0A0A0C", ink: "#111214", departures: "#07090F" };
 // Each look has its own app icon (A light, B ink, C departures).
-const ICONS = { everyday: "light", ink: "ink", departures: "departures" };
+const ICONS = { everyday: "ink", ink: "ink", departures: "departures" };
 const LABELS = {
-  everyday: { open: "Open", shifts: "My shifts", hours: "Hours", alerts: "Alerts", shiftsTitle: "My shifts" },
+  everyday: { open: "Explore", shifts: "My shifts", hours: "Hours", alerts: "Alerts", shiftsTitle: "My shifts" },
   ink: { open: "Open", shifts: "My shifts", hours: "Hours", alerts: "Alerts", shiftsTitle: "My shifts" },
   departures: { open: "Board", shifts: "Passes", hours: "Hours", alerts: "Alerts", shiftsTitle: "My passes" },
 };
 const theme = () => {
   const t = store.get("voluntrack.theme", "everyday");
-  return t === "departures" || t === "ink" ? t : "everyday";
+  return t === "departures" ? t : "everyday";
 };
 const dep = () => theme() === "departures";
 const accent = () => {
@@ -95,6 +95,9 @@ function applyTheme(rerender = true) {
   const t = theme();
   const root = document.documentElement;
   root.setAttribute("data-theme", t);
+  if (t === "departures" && !document.getElementById("dep-fonts")) {
+    document.head.append(h("link", { id: "dep-fonts", rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Space+Mono:wght@400;700&display=swap" }));
+  }
   root.style.setProperty("--accent", accent());
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", BG[t]);
@@ -112,6 +115,7 @@ function applyTheme(rerender = true) {
     }));
   }
   if (NATIVE) toNative({ type: "theme", theme: t, accent: accent(), labels: LABELS[t] });
+  if (current === "week" && t === "departures") return go("open");
   if (rerender && current) render(current);
 }
 document.querySelectorAll("[data-theme-pick]").forEach((b) =>
@@ -131,7 +135,7 @@ function flapGroups(host, groups) {
 }
 
 // ---------- navigation ----------
-const VIEWS = ["open", "shifts", "hours", "alerts"];
+const VIEWS = ["week", "open", "shifts", "hours", "alerts"];
 let current = null;
 function go(view) {
   current = view;
@@ -141,6 +145,7 @@ function go(view) {
   load(view);
 }
 function load(view) {
+  if (view === "week") loadWeek();
   if (view === "open") loadOpen();
   if (view === "shifts") loadShifts();
   if (view === "hours") loadHours();
@@ -148,6 +153,7 @@ function load(view) {
 }
 // Re-draw from cached data (used when the theme changes).
 function render(view) {
+  if (view === "week") renderWeek();
   if (view === "open") renderOpen();
   if (view === "shifts") renderShifts();
   if (view === "hours") renderHours();
@@ -162,7 +168,7 @@ async function enterApp() {
   let opp = null;
   try { opp = new URLSearchParams(location.search).get("opp"); } catch {}
   if (opp) history.replaceState(null, "", location.pathname + (NATIVE ? location.search.replace(/[?&]opp=[^&]*/, "") : ""));
-  go(opp ? "open" : INITIAL_VIEW);
+  go(opp ? "open" : INITIAL_VIEW || (dep() ? "open" : "week"));
   if (NATIVE) syncNative();
   if (opp) focusOpp(opp);
   const r = await api("/api/me");
@@ -218,7 +224,7 @@ $("connect-form").addEventListener("submit", async (e) => {
 // ---------- bottom sheet ----------
 function openSheet(...content) {
   const body = $("sheet-body"); body.innerHTML = "";
-  body.append(...content);
+  body.append(...content.filter((c) => c != null && c !== false));
   $("scrim").classList.remove("hidden"); $("sheet").classList.remove("hidden");
 }
 function closeSheet() { $("scrim").classList.add("hidden"); $("sheet").classList.add("hidden"); }
@@ -246,6 +252,112 @@ async function deleteAccount(e) {
   if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Tap again to delete everything"; return; }
   await api("/api/account", { method: "DELETE" });
   logout(); toast("Your data was deleted.");
+}
+
+
+// ---------- Night look: covers, Week page ----------
+const COVERS = ["c-indigo", "c-teal", "c-coral", "c-violet"];
+function coverOf(o) {
+  const key = String(o.category || o.org || o.name || "");
+  let n = 0; for (const c of key) n = (n * 31 + c.charCodeAt(0)) >>> 0;
+  return COVERS[n % COVERS.length];
+}
+function agoShort(t) {
+  const m = Math.max(1, Math.round((Date.now() - new Date(t).getTime()) / 6e4));
+  if (m < 60) return `${m} MIN AGO`;
+  const hr = Math.round(m / 60);
+  return hr < 24 ? `${hr} HR${hr === 1 ? "" : "S"} AGO` : `${Math.round(hr / 24)}D AGO`;
+}
+function coverCard(o, label) {
+  const flex = isFlexible(o), d = parseDate(o.startDate);
+  const when = flex ? "ANYTIME" : d ? d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }).toUpperCase().replace(",", " ·") : "SEE TIMES";
+  const btn = o.canSignUp ? "Sign up" : joined(o) ? "Joined" : "View";
+  return h("button", { class: "cov " + coverOf(o), "data-guid": o.guid, onclick: () => openShift(o) },
+    h("span", { class: "when", text: when }),
+    label ? h("span", { class: "badge", text: label }) : null,
+    h("b", { class: "cov-name", text: nameOf(o) }),
+    h("span", { class: "cov-org", text: [o.org, flex ? null : shiftLabel(o)].filter(Boolean).join(" · ") }),
+    h("span", { class: "cov-btn" + (o.canSignUp ? "" : " ghost"), text: btn }));
+}
+function thumbRow(o) {
+  const flex = isFlexible(o), d = parseDate(o.startDate);
+  const a = fmtShort(o.startDate), b = fmtShort(o.endDate);
+  return h("button", { class: "trow", "data-guid": o.guid, onclick: () => openShift(o) },
+    h("span", { class: "thumb " + coverOf(o) },
+      h("small", { text: flex ? "ANY" : d ? d.toLocaleDateString("en-US", { month: "short" }).toUpperCase() : "TBA" }),
+      h("b", { text: flex ? "∞" : d ? String(d.getDate()) : "?" })),
+    h("span", { class: "tbody" },
+      h("b", {}, nameOf(o), isRecent(o) && !joined(o) ? h("i", { class: "ndot", "aria-label": "New" }) : null),
+      h("span", { text: [o.org, o.category, flex ? "anytime" : shiftLabel(o), a && b && a !== b ? `thru ${b}` : null].filter(Boolean).join(" · ") })),
+    h("span", { class: "plus" + (o.canSignUp ? " on" : ""), text: o.canSignUp ? "+" : "›" }));
+}
+const rail = (items) => h("div", { class: "rail" }, items);
+const secHead = (title, right, onclick) => h("div", { class: "sec" }, h("b", { text: title }), right ? h(onclick ? "button" : "span", { class: "sec-r", text: right, onclick }) : null);
+
+let weekDay = null; // selected day in the strip (null = whole week)
+async function loadWeek() {
+  if (!opps.length || !booked.length) $("week-body").replaceChildren(h("div", { class: "empty", text: "Loading…" }));
+  const [o, sc, m] = await Promise.all([api("/api/opportunities"), api("/api/schedule"), api("/api/me")]);
+  if (o.status === 401 || sc.status === 401) return logout();
+  opps = o.body.items || [];
+  booked = (sc.body.items || []).map((x) => ({ ...x, cal: calDates(x) }));
+  booked.sort((a, b) => (a.cal ? a.cal.start : Infinity) - (b.cal ? b.cal.start : Infinity));
+  if (m.body) me = m.body;
+  sendShiftsToNative();
+  renderWeek();
+}
+function renderWeek() {
+  const today = startOfDay(new Date());
+  $("week-date").textContent = today.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
+  const days = Array.from({ length: 7 }, (_, i) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + i));
+  const sameDay = (a, b) => a && b && startOfDay(a).getTime() === startOfDay(b).getTime();
+  const hasSomething = (d) => booked.some((s) => s.cal && sameDay(s.cal.start, d)) || opps.some((o) => !isFlexible(o) && sameDay(parseDate(o.startDate), d));
+  const strip = $("wstrip"); strip.innerHTML = "";
+  for (const d of days) {
+    const on = weekDay && sameDay(d, weekDay);
+    strip.append(h("button", { class: "wd" + (on ? " on" : "") + (sameDay(d, today) ? " today" : ""), onclick: () => { weekDay = on ? null : d; renderWeek(); } },
+      h("small", { text: d.toLocaleDateString("en-US", { weekday: "narrow" }) }),
+      h("b", { text: String(d.getDate()) }),
+      h("i", { class: hasSomething(d) ? "y" : "" })));
+  }
+  const body = $("week-body"); body.innerHTML = "";
+  const end = new Date(today.getTime() + 7 * 864e5);
+  const inWeek = (d) => d && d >= today && d < end;
+  const pickDay = (d) => (weekDay ? sameDay(d, weekDay) : inWeek(d));
+
+  // shifts an organizer put you on that still need a yes/no
+  const waiting = booked.filter((s) => s.pending);
+  let needsHost = document.getElementById("week-needs");
+  if (!needsHost) { needsHost = h("div", { id: "week-needs" }); body.before(needsHost); }
+  needsHost.replaceChildren();
+  if (waiting.length) needsHost.append(h("button", { class: "needs-bar", onclick: () => openBooked(waiting[0]) },
+    h("b", { text: waiting.length === 1 ? "1 shift needs your OK" : `${waiting.length} shifts need your OK` }),
+    h("span", { text: waiting[0].activity + (waiting.length > 1 ? " and more" : "") + " ›" })));
+  // booked
+  const mine = booked.filter((s) => s.cal && s.cal.start > Date.now() - 3600e3 && pickDay(s.cal.start));
+  const dayName = weekDay ? weekDay.toLocaleDateString("en-US", { weekday: "long" }) : null;
+  if (mine.length) {
+    const nx = mine[0], ms = nx.cal.start - Date.now();
+    const rel = ms < 3600e3 ? "starting soon" : `in ${Math.floor(ms / 864e5) ? Math.floor(ms / 864e5) + "d " : ""}${Math.floor(ms / 36e5) % 24}h`;
+    body.append(secHead(weekDay ? `${dayName} · booked` : "You're booked", rel));
+    for (const s of mine) {
+      const d = s.cal.start;
+      body.append(h("div", { class: "booked tap" + (s.pending ? " pend" : ""), role: "button", tabindex: "0", onclick: () => openBooked(s) },
+        h("div", { class: "tm" }, s.cal.allDay ? "All day" : d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(/ [AP]M/, ""),
+          h("small", { text: d.toLocaleDateString("en-US", { weekday: "short" }).toUpperCase() + (s.cal.allDay ? "" : " · " + d.toLocaleTimeString("en-US", { hour: "numeric" }).replace(/^\d+ /, "")) })),
+        h("div", { class: "bbody" }, s.pending ? h("em", { class: "needs", text: "Needs your OK" }) : null, h("b", { text: s.activity }), h("span", { text: [s.org, s.start && s.end ? `${s.start} – ${s.end}` : null].filter(Boolean).join(" · ") })),
+        calMenuBtn(s)));
+    }
+  } else {
+    body.append(secHead(weekDay ? `${dayName}` : "You're booked"), h("div", { class: "quiet", text: weekDay ? "Nothing booked that day." : "Nothing booked this week yet." }));
+  }
+  // open shifts this week (or that day), newest first, plus anytime ones
+  const open = opps.filter((o) => !joined(o) && (isFlexible(o) ? !weekDay : pickDay(parseDate(o.startDate))));
+  open.sort((a, b) => (isRecent(b) - isRecent(a)) || ((parseDate(a.startDate) || Infinity) - (parseDate(b.startDate) || Infinity)));
+  body.append(secHead("Open shifts", open.length ? `${open.length} ${weekDay ? "that day" : "this week"}` : null));
+  if (open.length) body.append(rail(open.slice(0, 10).map((o) => coverCard(o, isRecent(o) ? "NEW" : null))));
+  else body.append(h("div", { class: "quiet", text: "No open shifts here yet. You'll get an alert when one drops." }));
+  body.append(h("button", { class: "see-all", text: "See all my shifts ›", onclick: () => go("shifts") }));
 }
 
 // ---------- open shifts ----------
@@ -287,7 +399,7 @@ function renderOpen() {
   const q = $("filter").value.trim().toLowerCase();
   const counts = { all: opps.length, new: opps.filter(isRecent).length, flex: opps.filter(isFlexible).length };
   const chips = $("open-chips"); chips.innerHTML = "";
-  for (const [id, label] of [["all", "All"], ["new", "New"], ["flex", "Flexible"]]) {
+  for (const [id, label] of [["all", "All"], ["new", "New"], ["flex", dep() ? "Flexible" : "Anytime"]]) {
     chips.append(h("button", { class: "chip-btn" + (oppFilter === id ? " on" : ""), onclick: () => { oppFilter = id; renderOpen(); } },
       label, h("span", { class: "n", text: String(counts[id]) })));
   }
@@ -310,22 +422,45 @@ function renderOpen() {
     for (const o of list) board.append(boardRow(o));
     body.append(board);
   } else {
-    const groups = new Map();
-    for (const o of list) { const k = o.org || "Other"; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(o); }
-    for (const [org, items] of groups) {
-      body.append(h("p", { class: "group-label", text: org }));
-      body.append(h("div", { class: "stack" }, items.map(oppCard)));
+    const fresh = list.filter((o) => isRecent(o) && !joined(o));
+    const rest = list.filter((o) => !fresh.includes(o));
+    rest.sort((a, b) => (parseDate(a.startDate) || Infinity) - (parseDate(b.startDate) || Infinity));
+    if (fresh.length) {
+      body.append(secHead("Just dropped", `${fresh.length} new`));
+      body.append(rail(fresh.map((o) => coverCard(o, o.firstSeenAt ? agoShort(o.firstSeenAt) : "NEW"))));
+    }
+    if (rest.length) {
+      body.append(secHead(fresh.length ? "Coming up" : "Open shifts"));
+      body.append(h("div", { class: "tlist" }, rest.map(thumbRow)));
     }
   }
 }
 function oppCard(o) {
   const s = status(o);
-  const cta = o.canSignUp ? h("span", { class: "cta", text: "Sign up" }) : h("span", { class: "cta quiet", text: "Details" });
+  const cta = o.canSignUp ? h("span", { class: "cta", text: "Sign up" }) : h("span", { class: "cta quiet", text: "Details ›" });
   return h("button", { class: "opp" + (s.kind === "done" ? " muted" : ""), "data-guid": o.guid, onclick: () => openShift(o) },
     h("div", { class: "top" },
       h("div", {}, h("div", { class: "name", text: nameOf(o) }), h("div", { class: "org", text: [o.category, o.org].filter(Boolean).join(" · ") })),
-      stChip(s)),
+      s.kind === "open" ? null : stChip(s)),
     h("div", { class: "bottom" }, h("span", { class: "when", text: whenText(o) }), cta));
+}
+// Light/Dark: one row per shift inside a grouped list, date first (same look as My shifts and Hours).
+function oppRow(o) {
+  const s = status(o);
+  const flex = isFlexible(o);
+  const d = parseDate(o.startDate);
+  const a = fmtShort(o.startDate), b = fmtShort(o.endDate);
+  const meta = [flex ? "Any time" : a && b && a !== b ? `Through ${b}` : null, flex ? null : shiftLabel(o), o.category].filter(Boolean).join(" · ");
+  return h("button", { class: "item opp-row" + (s.kind === "done" ? " muted" : ""), "data-guid": o.guid, onclick: () => openShift(o) },
+    h("div", { class: "datetile" + (flex ? " any" : "") },
+      h("small", { text: flex ? "ANY" : d ? d.toLocaleDateString("en-US", { month: "short" }).toUpperCase() : "TBA" }),
+      h("b", { text: flex ? "—" : d ? String(d.getDate()) : "?" })),
+    h("div", { class: "body" },
+      h("b", {}, nameOf(o), s.kind === "new" ? h("span", { class: "newdot", "aria-label": "New" }) : null),
+      h("span", { text: meta })),
+    o.canSignUp ? h("span", { class: "cta", text: "Sign up" })
+      : s.kind === "done" ? h("span", { class: "tag", text: "Joined" })
+      : h("span", { class: "chev", text: "›" }));
 }
 function boardRow(o) {
   const s = status(o);
@@ -529,18 +664,19 @@ function renderShifts() {
       h("div", {}, h("h3", { text: next.activity }), h("p", { text: [whenBooked(next), next.org].filter(Boolean).join(" · ") })),
       h("div", { class: "two" },
         h("button", { text: "Apple Calendar", onclick: () => downloadIcs(next, next.cal) }),
-        h("button", { text: "Google Calendar", onclick: () => window.open(googleCalUrl(next, next.cal), "_blank", "noopener") }))));
+        h("button", { text: "Google Calendar", onclick: () => window.open(googleCalUrl(next, next.cal), "_blank", "noopener") })),
+      h("button", { class: "next-manage", text: next.pending ? "Confirm or decline ›" : "Manage shift ›", onclick: () => openBooked(next) })));
   }
   const rest = booked.filter((s) => s !== next);
   if (rest.length) {
     body.append(h("p", { class: "section-label", text: "Coming up" }));
     body.append(h("div", { class: "card list" }, rest.map((s) => {
       const d = s.cal ? s.cal.start : null;
-      return h("div", { class: "item" },
+      return h("div", { class: "item tap", role: "button", tabindex: "0", onclick: () => openBooked(s) },
         h("div", { class: "datetile" },
           h("small", { text: d ? d.toLocaleDateString("en-US", { month: "short" }).toUpperCase() : "ANY" }),
           h("b", { text: d ? String(d.getDate()) : "—" })),
-        h("div", { class: "body" }, h("b", { text: s.activity }), h("span", { text: [whenBooked(s), s.org].filter(Boolean).join(" · ") })),
+        h("div", { class: "body" }, s.pending ? h("em", { class: "needs", text: "Needs your OK" }) : null, h("b", { text: s.activity }), h("span", { text: [whenBooked(s), s.org].filter(Boolean).join(" · ") })),
         s.cal ? calMenuBtn(s) : null);
     })));
   }
@@ -553,7 +689,7 @@ function ticket(s) {
     : [h("small", { text: "ADD TO" }),
        h("button", { class: "dark", text: "Apple", onclick: () => downloadIcs(s, s.cal) }),
        h("button", { text: "Google", onclick: () => window.open(googleCalUrl(s, s.cal), "_blank", "noopener") })];
-  return h("div", { class: "ticket" },
+  return h("div", { class: "ticket tap", role: "button", tabindex: "0", onclick: (e) => { if (!e.target.closest("button")) openBooked(s); } },
     h("div", { class: "tmain" },
       h("div", {},
         h("span", { class: "ttag" + (flex ? " flex" : ""), text: flex ? "FLEXIBLE" : "CONFIRMED" }),
@@ -566,6 +702,55 @@ function ticket(s) {
     h("div", { class: "notch t" }), h("div", { class: "notch b" }),
     h("div", { class: "tstub" }, stub));
 }
+// A booked shift: details plus Confirm / Decline (if the organizer is waiting
+// on you) or Cancel. Changes need a second tap, like signing up.
+const ASSIGNMENTS_URL = "https://app.betterimpact.com/Volunteer/Schedule/Assignments";
+function openBooked(s) {
+  const actions = h("div", { class: "sheet-actions" });
+  const mip = h("a", { class: "fine", href: ASSIGNMENTS_URL, target: "_blank", rel: "noopener", style: "display:block;text-align:center", text: "Open my schedule on MyImpactPage" });
+  const act = (action, label, armedLabel, cls) => {
+    const b = h("button", { class: "btn block " + cls, text: label });
+    b.addEventListener("click", async () => {
+      if (b.dataset.armed !== "1") {
+        actions.querySelectorAll("button").forEach((x) => { if (x !== b && x.dataset.armed) { x.dataset.armed = ""; x.textContent = x.dataset.label; } });
+        b.dataset.armed = "1"; b.textContent = armedLabel; return;
+      }
+      actions.querySelectorAll("button").forEach((x) => (x.disabled = true));
+      b.textContent = action === "confirm" ? "Confirming…" : "Cancelling…";
+      const r = await api("/api/shift-action", { method: "POST", body: JSON.stringify({ assignmentId: s.assignmentId, action }) });
+      if (r.status === 401) return logout();
+      if (r.status === 200 && r.body.ok) {
+        actions.replaceChildren(h("div", { class: "confirm" }, svg(ICON.check), action === "confirm" ? "Confirmed. You're on it." : "Cancelled. You're off this shift."));
+        if (action === "confirm") s.pending = false; else booked = booked.filter((x) => x !== s);
+        if (current === "week") renderWeek(); else if (current === "shifts") renderShifts();
+        if (NATIVE) syncNative();
+      } else {
+        toast(r.body.error || "Couldn't change it. Try on MyImpactPage.");
+        actions.querySelectorAll("button").forEach((x) => { x.disabled = false; x.dataset.armed = ""; x.textContent = x.dataset.label; });
+      }
+    });
+    b.dataset.label = label;
+    return b;
+  };
+  if (s.assignmentId && s.pending) {
+    actions.append(h("div", { class: "btn-row" },
+      act("confirm", "Confirm", "Tap again to confirm", "primary"),
+      act("cancel", "Decline", "Tap again to decline", "danger")));
+  } else if (s.assignmentId && s.canCancel) {
+    actions.append(act("cancel", "Cancel this shift", "Tap again to cancel", "danger"),
+      h("p", { class: "fine", text: "This takes you off the shift on MyImpactPage. Someone else can grab the spot." }));
+  } else {
+    actions.append(h("p", { class: "fine", text: s.cal ? "MyImpactPage doesn't let you drop this one here. Contact the organizer if you can't make it." : "Anytime activities don't have a shift to cancel." }));
+  }
+  openSheet(
+    h("h2", { id: "sheet-title", text: s.activity }),
+    h("p", { class: "org", text: [whenBooked(s), s.org].filter(Boolean).join(" · ") }),
+    s.pending ? h("p", { class: "needs-note", text: "The organizer put you on this shift. Confirm if you can make it, or decline so they can find someone else." }) : null,
+    s.cal ? h("div", { class: "btn-row" },
+      h("button", { class: "btn", text: NATIVE ? "Add to Calendar" : "Apple Calendar", onclick: () => downloadIcs(s, s.cal) }),
+      h("button", { class: "btn", text: "Google Calendar", onclick: () => window.open(googleCalUrl(s, s.cal), "_blank", "noopener") })) : null,
+    actions, mip);
+}
 function whenBooked(s) {
   if (!s.cal) return "Flexible";
   const d = s.cal.start;
@@ -573,7 +758,7 @@ function whenBooked(s) {
   return s.cal.allDay ? day : `${day} · ${[s.start, s.end].filter(Boolean).join(" – ")}`;
 }
 function calMenuBtn(s) {
-  const wrap = h("div", { class: "cal-wrap" });
+  const wrap = h("div", { class: "cal-wrap", onclick: (e) => e.stopPropagation() });
   const menu = h("div", { class: "cal-menu hidden" },
     h("a", { class: "cal-opt", href: googleCalUrl(s, s.cal), target: "_blank", rel: "noopener", text: "Google Calendar" }),
     h("button", { class: "cal-opt", text: "Apple / other (.ics)", onclick: () => { downloadIcs(s, s.cal); menu.classList.add("hidden"); } }));
@@ -668,7 +853,13 @@ function renderHours() {
   const card = $("goal-card"); card.innerHTML = "";
   const totalApproved = Number(sumHours(approvedOf(allHours)));
   if (!goal) {
-    card.append(
+    if (!dep()) {
+      card.append(h("div", { class: "wrapped" },
+        h("small", { text: "APPROVED SO FAR" }),
+        h("div", { class: "big", text: fmtHrs(totalApproved) }),
+        h("div", { class: "of", text: "hours volunteered" }),
+        h("button", { class: "wbtn", text: "Set a goal", onclick: editGoal })));
+    } else card.append(
       dep() ? hourglass(0) : gauge(0, String(totalApproved), "approved hrs"),
       h("div", { class: "goal-empty" },
         h("p", { text: `${fmtHrs(totalApproved)} approved hours so far. Set a goal to track progress toward it.` }),
@@ -687,11 +878,17 @@ function renderHours() {
         h("span", { class: "left", text: left > 0 ? `${fmtHrs(left)} hrs to go` : "Goal reached" }),
         due ? h("span", { class: "due", text: "DUE " + due.toUpperCase() }) : null));
     } else {
-      card.append(gauge(p, fmtHrs(done), `of ${fmtHrs(goal.targetHours)} hrs`), h("div", { class: "goal-stats" },
-        h("div", {}, h("b", { text: left > 0 ? `${fmtHrs(left)} hrs` : "Done" }), h("span", { text: left > 0 ? "left to go" : "goal reached" })),
-        due ? h("div", {}, h("b", { text: due }), h("span", { text: "goal date" })) : null));
+      const daysLeft = goal.toDate ? Math.max(1, Math.round((endOfDay(parseDate(goal.toDate)) - Date.now()) / 864e5)) : null;
+      const perWeek = daysLeft && left > 0 ? left / (daysLeft / 7) : null;
+      card.append(h("div", { class: "wrapped" },
+        h("small", { text: "APPROVED SO FAR" }),
+        h("div", { class: "big", text: fmtHrs(done) }),
+        h("div", { class: "of", text: `of your ${fmtHrs(goal.targetHours)} hour goal` + (due ? ` · by ${due}` : "") }),
+        h("div", { class: "wbar" }, h("i", { style: `width:${Math.round(p * 100)}%` })),
+        h("div", { class: "two" }, h("span", { text: left > 0 ? `${fmtHrs(left)} to go` : "Goal reached 🎉" }), perWeek ? h("span", { text: `~${perWeek.toFixed(1)} hrs a week` }) : null)));
     }
   }
+  if (!dep()) card.append(monthBars(approvedOf(allHours)));
   // range chips
   const chips = $("range-chips"); chips.innerHTML = "";
   for (const [id, label] of [["all", "All time"], ["year", "This year"], ["month", "This month"], ["30", "Last 30 days"]]) {
@@ -708,6 +905,13 @@ function renderHours() {
   body.append(h("div", { class: "card" }, items.map((x) => {
     const st = (x.status || "").toLowerCase();
     const kind = st === "approved" ? "ok" : st === "pending" || !st ? "wait" : "done";
+    if (!dep()) {
+      const d = parseDate(x.dateVolunteered);
+      return h("div", { class: "hrow v2" },
+        h("div", { class: "datetile" }, h("small", { text: d ? d.toLocaleDateString("en-US", { month: "short" }).toUpperCase() : "—" }), h("b", { text: d ? String(d.getDate()) : "?" })),
+        h("div", { class: "body" }, h("b", { text: x.activity }), h("span", { class: "st " + kind }, h("span", { class: "dot" }), x.status || "Pending")),
+        h("span", { class: "hrs" }, h("b", { text: fmtHrs(Number(sumHours([x]))) }), h("small", { text: "hrs" })));
+    }
     return h("div", { class: "hrow" },
       h("div", { class: "body" }, h("b", { text: x.activity }), h("span", { text: fmtShort(x.dateVolunteered) || x.dateVolunteered || "" })),
       h("span", { class: "st " + kind }, h("span", { class: "dot" }), x.status || "Pending"),
@@ -742,14 +946,21 @@ function editGoal() {
 }
 // Everyday: a progress ring.
 function gauge(p, big, small) {
-  const C = 2 * Math.PI * 68;
-  const g = h("div", { class: "gauge" });
-  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  s.setAttribute("viewBox", "0 0 160 160"); s.setAttribute("aria-hidden", "true");
-  s.innerHTML = `<circle cx="80" cy="80" r="68" fill="none" stroke="var(--line-2)" stroke-width="14"/>` +
-    (p > 0 ? `<circle cx="80" cy="80" r="68" fill="none" stroke="var(--accent)" stroke-width="14" stroke-linecap="round" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${(C * (1 - p)).toFixed(1)}" transform="rotate(-90 80 80)"/>` : "");
-  g.append(s, h("div", { class: "num" }, h("b", { text: big }), h("span", { text: small })));
-  return g;
+  return h("div", { class: "meter" },
+    h("div", { class: "meter-num" }, h("b", { text: big }), h("span", { text: small })),
+    h("div", { class: "meter-bar", role: "img", "aria-label": `${Math.round(p * 100)}% of your goal` }, h("i", { style: `width:${Math.max(p > 0 ? 2 : 0, Math.round(p * 100))}%` })));
+}
+// Approved hours for each of the last 6 months, as bars.
+function monthBars(list) {
+  const now = new Date(), months = [];
+  for (let i = 5; i >= 0; i--) months.push(new Date(now.getFullYear(), now.getMonth() - i, 1));
+  const totals = months.map((m) => Number(sumHours(list.filter((x) => { const d = parseDate(x.dateVolunteered); return d && d.getFullYear() === m.getFullYear() && d.getMonth() === m.getMonth(); }))));
+  const max = Math.max(1, ...totals);
+  return h("div", { class: "months", role: "img", "aria-label": "Approved hours per month" },
+    months.map((m, i) => h("div", { class: "mcol" + (i === 5 ? " now" : "") },
+      h("span", { class: "mval", text: totals[i] ? fmtHrs(totals[i]) : "" }),
+      h("div", { class: "mbar" }, h("i", { style: `height:${Math.max(totals[i] ? 6 : 3, Math.round((totals[i] / max) * 100))}%` })),
+      h("small", { text: m.toLocaleDateString("en-US", { month: "short" }) }))));
 }
 // Departures: sand falls from top to bottom as hours add up. Bulbs are
 // triangles, so heights follow a square root to keep the sand amount honest.
@@ -809,7 +1020,7 @@ function renderAlertDays() {
     for (const [id, label] of [["push", "Push"], ["normal", "Normal"], ["none", "Off"]]) {
       seg.append(h("button", { class: (lv === id ? "on " : "") + id, "aria-pressed": String(lv === id), text: label, onclick: () => setDayLevel(dow, id) }));
     }
-    host.append(h("div", { class: "day" }, h("span", { text: DAY_NAMES[dow] }), seg));
+    host.append(h("div", { class: "day" }, h("span", { text: dep() ? DAY_NAMES[dow] : DAY_FULL[dow] }), seg));
     const lit = lv === "push" ? "lit-push" : lv === "normal" ? "lit-normal" : "";
     bars.append(h("div", { class: "col" + (lv === "none" ? " off" : "") },
       h("div", { class: "sig" }, h("i", { class: lv === "none" ? "" : lit }), h("i", { class: lv === "none" ? "" : lit }), h("i", { class: lv === "push" ? lit : "" })),

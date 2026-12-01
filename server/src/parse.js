@@ -151,13 +151,33 @@ export function parseSchedule(html) {
     if (!activity) return;
     const timed = $(tr).find("td.dateOrTimeColumn").toArray().map(text);
     const flexible = !timed.some(Boolean) && tds.some((td) => /flexible schedule/i.test(text(td)));
-    out.push({
+    const item = {
       org: org || null,
       activity,
       date: flexible ? "Flexible Schedule" : timed[0] || null,
       start: flexible ? null : timed[1] || null,
       end: flexible ? null : timed[2] || null,
-    });
+    };
+    // Shift actions. MyImpactPage shows "Confirm" + "Decline" on a shift the
+    // organizer put you on, and "Remove" on one you can still drop. Each button
+    // carries a data-url like /Volunteer/Schedule/DeclineShiftAssignment?activityShiftAssignmentId=123
+    // that the page POSTs to. The URLs stay on the server.
+    const urlOf = (sel) => {
+      const u = $(tr).find(sel).first().attr("data-url") || "";
+      return /^\/Volunteer\/Schedule\/[A-Za-z]+\?activityShiftAssignmentId=\d+$/.test(u) ? u : null;
+    };
+    const confirmUrl = urlOf("button.confirmShift[data-url]");
+    const cancelUrl = urlOf("button.removeShift[data-url]") || urlOf("button.declineShift[data-url]");
+    const idFrom = (u) => (u ? new URLSearchParams(u.split("?")[1]).get("activityShiftAssignmentId") : null);
+    const assignmentId = idFrom(confirmUrl) || idFrom(cancelUrl);
+    if (assignmentId) {
+      item.assignmentId = assignmentId;
+      item.pending = Boolean(confirmUrl);
+      item.canCancel = Boolean(cancelUrl);
+      item.confirmUrl = confirmUrl;
+      item.cancelUrl = cancelUrl;
+    }
+    out.push(item);
   });
   return out;
 }

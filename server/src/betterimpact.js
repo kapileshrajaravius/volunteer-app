@@ -262,5 +262,38 @@ export async function signUpForShift(jar, guid, shiftId) {
   return { ok: false, reason: "UNCONFIRMED" };
 }
 
+// Confirm, decline or drop a shift on the Schedule page. User-initiated only.
+// Uses the exact URL from that shift's own button, POSTed the way the page
+// does it, then re-reads the page: it only counts once the change shows up.
+//   action: "confirm" | "cancel"   (decline and remove are the same endpoint)
+export async function changeAssignment(jar, assignmentId, action) {
+  const before = await readSchedule(jar);
+  if (before === null) return { ok: false, reason: "SESSION" };
+  const item = before.find((i) => i.assignmentId === String(assignmentId));
+  if (!item) return { ok: false, reason: "GONE" };
+  const path = action === "confirm" ? item.confirmUrl : item.cancelUrl;
+  if (!path) return { ok: false, reason: action === "confirm" ? "ALREADY" : "LOCKED" };
+  let reply = null;
+  try {
+    const page = await request(`${ORIGIN}${path}`, jar, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8", Accept: "application/json, text/javascript, */*; q=0.01", Referer: SCHEDULE_URL, Origin: ORIGIN },
+      body: "",
+    });
+    try { reply = JSON.parse(page.html); } catch { /* not JSON; the re-read decides */ }
+  } catch {
+    /* the re-read decides */
+  }
+  const after = await readSchedule(jar);
+  if (after === null) return { ok: false, reason: "SESSION" };
+  const now = after.find((i) => i.assignmentId === String(assignmentId));
+  const done = action === "confirm" ? Boolean(now && !now.pending) : !now;
+  if (done) {
+    console.log(`[shift] ${action} ok`);
+    return { ok: true };
+  }
+  return { ok: false, reason: reply && reply.WasSuccessful === false ? "REFUSED" : "UNCONFIRMED" };
+}
+
 export const SCHEDULE_PAGE_URL = SCHEDULE_URL;
 export const HOURS_PAGE_URL = HOURS_URL;

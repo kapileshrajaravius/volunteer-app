@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { openDb } from "../src/db.js";
-import { applyList, levelForToday } from "../src/checker.js";
+import { applyList, levelForToday, levelForItem } from "../src/checker.js";
 
 // A list row as readList would produce.
 const item = (guid, shifts = 1) => ({
@@ -66,4 +66,15 @@ test("off days still record the feed but never nag", async () => {
   await applyList(db, u, [item("a"), item("d")]);
   assert.equal(nagCount(db, u.id, "d"), null);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM alerts WHERE user_id = ?").get(u.id).n, 1);
+});
+
+test("a shift's alert level comes from the day it's on, not today", () => {
+  const db = openDb(":memory:");
+  const u = seedUser(db);
+  // Mondays (dow 1) = push, Tuesdays (dow 2) = none, everything else normal.
+  db.prepare("INSERT INTO notify_schedule (user_id, dow, level) VALUES (?,1,'push'),(?,2,'none')").run(u.id, u.id);
+  assert.equal(levelForItem(db, u, { startDate: "11/16/2026", endDate: "11/16/2026" }), "push");   // a Monday
+  assert.equal(levelForItem(db, u, { startDate: "11/17/2026", endDate: "11/17/2026" }), "none");   // a Tuesday
+  assert.equal(levelForItem(db, u, { startDate: "11/17/2026", endDate: "11/18/2026" }), "normal"); // Tue+Wed -> loudest
+  assert.equal(levelForItem(db, u, { startDate: "11/14/2026", endDate: "11/20/2026" }), "push");   // a whole week
 });

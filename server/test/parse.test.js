@@ -123,3 +123,16 @@ test("detail page: flexible but already joined has no sign-up button", () => {
   assert.equal(d.canSignUp, false);
   assert.equal(d.signup, null);
 });
+
+test("parseSchedule reads Confirm / Decline / Remove buttons", () => {
+  const html = `<table class="fancy"><thead><tr><th>Organization</th><th>Activity</th><th>Date</th><th>Start</th><th>End</th><th>Actions</th></tr></thead><tbody>
+<tr class="activityRow" data-can-be-removed="True"><td>Events</td><td><span class="title">Merry Main Street</span></td><td></td><td class="dateOrTimeColumn">Sat 12/5/2026</td><td class="dateOrTimeColumn">2:30 PM</td><td class="dateOrTimeColumn">8:00 PM</td><td><button class="removeShift red" data-url="/Volunteer/Schedule/DeclineShiftAssignment?activityShiftAssignmentId=111">Remove</button></td><td></td><td class="checkboxColumn"></td></tr>
+<tr class="activityRow" data-can-be-removed="False"><td>Discovery Center</td><td><span class="title">Gallery Attendant</span></td><td></td><td class="dateOrTimeColumn">Fri 12/11/2026</td><td class="dateOrTimeColumn">2:00 PM</td><td class="dateOrTimeColumn">5:00 PM</td><td><button class="confirmShift green" data-url="/Volunteer/Schedule/ConfirmShiftAssignmentByAssignmentId?activityShiftAssignmentId=222">Confirm</button><button class="declineShift red" data-url="/Volunteer/Schedule/DeclineShiftAssignment?activityShiftAssignmentId=222">Decline</button></td><td></td><td class="checkboxColumn"><input type="checkbox" name="activityShiftAssignmentIds" value="222"></td></tr>
+<tr class="activityRow" data-can-be-removed="False"><td>Natural Resources</td><td><span class="title">Adopt-a-Park</span></td><td></td><td class="right" colspan="2">Flexible Schedule</td><td></td><td></td><td></td><td class="checkboxColumn"></td></tr>
+</tbody></table>`;
+  const [a, b, c] = parseSchedule(html);
+  assert.equal(a.assignmentId, "111"); assert.equal(a.pending, false); assert.equal(a.canCancel, true);
+  assert.equal(b.assignmentId, "222"); assert.equal(b.pending, true); assert.equal(b.canCancel, true);
+  assert.match(b.confirmUrl, /ConfirmShiftAssignmentByAssignmentId/);
+  assert.equal(c.assignmentId, undefined);
+});

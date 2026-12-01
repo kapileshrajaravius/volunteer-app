@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en" data-theme="everyday">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>VolunTrack</title>
+  <meta name="theme-color" content="#F5F0E6">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" id="touch-icon" href="icon-light-180.png">
+  <link rel="icon" type="image/png" id="fav-icon" href="icon-light-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- ===== Signed out ===== -->
+  <section id="gate" class="gate hidden">
+    <div class="gate-card">
+      <div class="brand"><svg class="hg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3H18M6 21H18M7.5 3C7.5 7 10.5 9.5 12 12 10.5 14.5 7.5 17 7.5 21M16.5 3C16.5 7 13.5 9.5 12 12 13.5 14.5 16.5 17 16.5 21"/></svg><span>VolunTrack</span></div>
+      <h1>Get the shift before it's gone.</h1>
+      <p class="lede">Sign in with your MyImpactPage login. VolunTrack checks it every few minutes and alerts your phone when a new shift opens. Your booked shifts and hours are here too.</p>
+      <form id="connect-form" autocomplete="off">
+        <label class="field"><span>MyImpactPage username</span><input id="u" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
+        <label class="field"><span>Password</span><input id="p" type="password" required></label>
+        <p id="connect-error" class="err" role="alert"></p>
+        <button id="connect-btn" class="btn primary block" type="submit">Sign in</button>
+      </form>
+      <p class="fine">Your password is encrypted and only used to read your own account. <a href="privacy.html">How this works</a></p>
+    </div>
+    <p class="fine center">Not made by Better Impact or any volunteer group.</p>
+  </section>
+
+  <!-- ===== App ===== -->
+  <div id="app" class="app hidden">
+    <header class="topbar">
+      <div class="brand"><svg class="hg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3H18M6 21H18M7.5 3C7.5 7 10.5 9.5 12 12 10.5 14.5 7.5 17 7.5 21M16.5 3C16.5 7 13.5 9.5 12 12 13.5 14.5 16.5 17 16.5 21"/></svg><span class="brand-word">VolunTrack</span></div>
+      <button id="avatar" class="avatar" aria-label="Account">?</button>
+    </header>
+
+    <main class="main">
+      <!-- Open shifts / Board -->
+      <section id="open" class="view">
+        <div class="head">
+          <h1 class="title ev-only">Open shifts</h1>
+          <div class="flap dep-only" id="flap-open" aria-label="Departures"></div>
+          <p class="sub" id="open-sub"><span class="live dep-only"></span><span id="open-sub-text">Loading…</span></p>
+        </div>
+        <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input id="filter" placeholder="Search shifts or places" aria-label="Search shifts"></label>
+        <div class="chips" id="open-chips"></div>
+        <div id="open-body"></div>
+      </section>
+
+      <!-- My shifts / Passes -->
+      <section id="shifts" class="view hidden">
+        <div class="head">
+          <h1 class="title" id="shifts-title">My shifts</h1>
+        </div>
+        <div id="shifts-body"></div>
+      </section>
+
+      <!-- Hours -->
+      <section id="hours" class="view hidden">
+        <div class="head row-between">
+          <h1 class="title">Hours</h1>
+          <button class="link-btn" id="goal-edit">Set goal</button>
+        </div>
+        <div id="goal-card" class="card goal-card"></div>
+        <div class="chips" id="range-chips"></div>
+        <p class="section-label" id="hours-label">Recent</p>
+        <div id="hours-body"></div>
+      </section>
+
+      <!-- Alerts -->
+      <section id="alerts" class="view hidden">
+        <div class="head">
+          <h1 class="title">Alerts</h1>
+          <p class="sub">How loud alerts are for shifts on each day.</p>
+        </div>
+        <div class="bars dep-only" id="alert-bars" aria-hidden="true"></div>
+        <div class="card list" id="alert-days"></div>
+        <p class="note" id="alert-days-note"></p>
+        <div class="legend">
+          <p><b class="lv-push">Push</b> alerts you every 5 minutes until the shift is taken, and opens MyImpactPage.</p>
+          <p><b>Normal</b> sends one alert and opens the app.</p>
+          <p><b>Off</b> sends nothing. New shifts still show up in the app.</p>
+        </div>
+
+        <div class="card pad native-only">
+          <p class="small">New-shift alerts still come from the VolunTrack web app on your Home Screen, so keep it installed. This app adds the Lock Screen countdown and shift reminders.</p>
+          <div class="btn-row">
+            <button class="btn primary" id="try-live">Try the Live Activity</button>
+          </div>
+          <p class="small mt">Shows your next shift in the Dynamic Island and on the Lock Screen for 1 hour.</p>
+        </div>
+        <div id="push-section">
+        <p class="section-label">This phone</p>
+        <div class="card pad">
+          <p class="small" id="push-state">Turn on alerts so this phone buzzes when a shift opens. On iPhone, add VolunTrack to your Home Screen first.</p>
+          <div class="btn-row">
+            <button class="btn primary" id="enable-push">Turn on alerts</button>
+            <button class="btn" id="test-push">Send a test</button>
+          </div>
+        </div>
+        </div>
+
+        <p class="section-label">Look</p>
+        <div class="card pad">
+          <div class="row-between">
+            <span class="strong">Theme</span>
+            <div class="seg" id="theme-seg" role="group" aria-label="Theme">
+              <button data-theme-pick="everyday">Light</button>
+              <button data-theme-pick="ink">Dark</button>
+              <button data-theme-pick="departures">Departures</button>
+            </div>
+          </div>
+          <div class="row-between mt">
+            <span class="strong">Color</span>
+            <div class="swatches" id="swatches"></div>
+          </div>
+        </div>
+
+        <p class="section-label">Recent alerts</p>
+        <div id="feed"></div>
+      </section>
+    </main>
+
+    <nav class="tabbar" id="tabbar">
+      <button class="tab active" data-view="open"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ev-icon" d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4"/><path class="dep-icon" d="M4 6h16M4 12h16M4 18h10"/></svg><span data-label="open">Open</span></button>
+      <button class="tab" data-view="shifts"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="ev-icon" d="M6.5 5h11A2.5 2.5 0 0 1 20 7.5v10a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5v-10A2.5 2.5 0 0 1 6.5 5zM4 10h16M9 3v4M15 3v4"/><path class="dep-icon" d="M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4Z"/></svg><span data-label="shifts">My shifts</span></button>
+      <button class="tab" data-view="hours"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3H18M6 21H18M7.5 3C7.5 7 10.5 9.5 12 12 10.5 14.5 7.5 17 7.5 21M16.5 3C16.5 7 13.5 9.5 12 12 13.5 14.5 16.5 17 16.5 21"/></svg><span data-label="hours">Hours</span></button>
+      <button class="tab" data-view="alerts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15ZM10 20a2 2 0 0 0 4 0"/></svg><span data-label="alerts">Alerts</span></button>
+    </nav>
+
+    <!-- Bottom sheet: shift details / goal editor / account -->
+    <div id="scrim" class="scrim hidden"></div>
+    <div id="sheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+      <div class="grabber" aria-hidden="true"></div>
+      <div id="sheet-body"></div>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status"></div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
