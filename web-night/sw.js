@@ -1,8 +1,8 @@
 // Service worker: receives push messages, shows notifications, and opens the
 // right place when one is tapped.
 //
-//   push-day alerts   -> url is a MyImpactPage opportunity page (grab it fast)
-//   normal-day alerts -> url is this app (opens/focuses the installed app)
+// Every alert opens this app on that shift. A "quiet" one (You're booked)
+// replaces the earlier alert without buzzing.
 
 self.addEventListener("push", (event) => {
   let data = {};
@@ -14,7 +14,8 @@ self.addEventListener("push", (event) => {
       tag: data.tag || undefined,
       // renotify makes the phone buzz again even when it replaces an alert with
       // the same tag — that's how a "push" day keeps nudging until it's gone.
-      renotify: Boolean(data.renotify),
+      renotify: Boolean(data.renotify) && !data.quiet,
+      silent: Boolean(data.quiet),
       data: { url: data.url || "/" },
       badge: "icon-192.png",
       icon: "icon-192.png",

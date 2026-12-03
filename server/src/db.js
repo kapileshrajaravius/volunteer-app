@@ -114,6 +114,12 @@ export function openDb(file = process.env.DB_FILE || "./data/app.db") {
   } catch {
     /* fresh DBs already have it */
   }
+  try {
+    const cols = db.prepare("PRAGMA table_info(nag)").all();
+    if (!cols.some((c) => c.name === "booked_base")) db.exec("ALTER TABLE nag ADD COLUMN booked_base INTEGER");
+  } catch {
+    /* ignore */
+  }
 
   return db;
 }

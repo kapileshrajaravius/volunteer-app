@@ -4,7 +4,7 @@
 import express from "express";
 import { BIError, changeAssignment, detailsUrl, readHours, readList, readOpportunityMeta, readSchedule, readShiftSlots, signIn, signUpForShift, signUpUnscheduled } from "./betterimpact.js";
 import { encryptSecret, hashToken, newSessionToken } from "./crypto.js";
-import { applyList, forgetSession, populateMeta, rememberSession, withSession } from "./checker.js";
+import { applyList, forgetSession, markBooked, populateMeta, rememberSession, withSession } from "./checker.js";
 import { publicKey, sendToUser } from "./push.js";
 
 const MESSAGES = {
@@ -32,6 +32,13 @@ function tooMany(ip) {
 }
 
 export function createApi(db) {
+  // Booked in the app: end that shift's Push alert right away.
+  const stopNag = async (userId, guid) => {
+    try {
+      const name = db.prepare("SELECT name FROM seen WHERE user_id = ? AND guid = ?").get(userId, guid)?.name;
+      await markBooked(db, userId, guid, name);
+    } catch { /* the booking still worked */ }
+  };
   const app = express();
   app.set("trust proxy", 1);
   app.disable("x-powered-by");
@@ -162,6 +169,7 @@ export function createApi(db) {
            VALUES (?, ?, 1, 0, datetime('now'))
            ON CONFLICT(user_id, guid) DO UPDATE SET can_sign_up = 0, updated_at = datetime('now')`,
         ).run(req.user.id, guid);
+        await stopNag(req.user.id, guid);
         return res.json({ ok: true });
       }
       const msg = {
@@ -201,7 +209,10 @@ export function createApi(db) {
     if (!guid || !/^\d+$/.test(shiftId)) return res.status(400).json({ ok: false, error: "Missing shift." });
     try {
       const result = await withSession(req.user, (jar) => signUpForShift(jar, guid, shiftId).then((r) => (r.reason === "SESSION" ? null : r)));
-      if (result.ok) return res.json({ ok: true, slot: result.slot });
+      if (result.ok) {
+        await stopNag(req.user.id, guid);
+        return res.json({ ok: true, slot: result.slot });
+      }
       const msg = {
         ALREADY: "You're already signed up for this shift.",
         FULL: "That shift just filled up.",

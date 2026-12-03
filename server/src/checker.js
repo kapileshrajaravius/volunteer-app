@@ -4,7 +4,7 @@
 // credentials are never used to read anything for anyone else. A short gap
 // between users keeps the request rate to MyImpactPage gentle.
 
-import { BIError, detailsUrl, readList, readOpportunityMeta, signIn } from "./betterimpact.js";
+import { BIError, readList, readOpportunityMeta, readSchedule, signIn } from "./betterimpact.js";
 import { decryptSecret } from "./crypto.js";
 import { describe, findChanges } from "./diff.js";
 import { sendToUser } from "./push.js";
@@ -16,7 +16,8 @@ const APP_ORIGIN = (
   (process.env.ALLOWED_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean)[0] ||
   ""
 ).replace(/\/$/, "");
-const appUrl = (guid) => (APP_ORIGIN ? `${APP_ORIGIN}/?opp=${encodeURIComponent(guid)}` : "/");
+// Relative works too: the phone resolves it against the app's own address.
+const appUrl = (guid) => `${APP_ORIGIN}/?opp=${encodeURIComponent(guid)}`;
 
 // A push day keeps re-alerting every check until the shift is gone. This caps
 // how many times, so an always-open (flexible) activity can't nag forever.
@@ -109,7 +110,7 @@ export async function populateMeta(db, user, guids) {
 // Saves a user's new list and alerts them about anything new. `user` may be a
 // full row or just an id (the connect endpoint passes an id with notify:false).
 // Exported so the connect endpoint can store the first list right away.
-export async function applyList(db, user, list, { notify = true } = {}) {
+export async function applyList(db, user, list, { notify = true, schedule = null } = {}) {
   const userId = typeof user === "object" ? user.id : user;
   const previous = db.prepare("SELECT guid, shifts FROM seen WHERE user_id = ?").all(userId);
   const changes = findChanges(previous, list);
@@ -142,7 +143,7 @@ export async function applyList(db, user, list, { notify = true } = {}) {
 
   if (notify) {
     const row = typeof user === "object" && "tz" in user ? user : db.prepare("SELECT * FROM users WHERE id = ?").get(userId);
-    await notifyAndNag(db, row, list, changes);
+    await notifyAndNag(db, row, list, changes, schedule);
   }
   return changes;
 }
@@ -173,10 +174,19 @@ export function levelForItem(db, user, item) {
 }
 
 // Delivers phone alerts for this check. Each new shift is judged by its own
-// day: Push nags until it's gone (tap -> MyImpactPage), Normal alerts once
-// (tap -> the app), Off sends nothing.
-async function notifyAndNag(db, user, list, changes) {
+// day: Push nags until it's gone or booked, Normal alerts once, Off sends
+// nothing. Every alert opens the app on that shift.
+async function notifyAndNag(db, user, list, changes, schedule) {
   const byGuid = new Map(list.map((r) => [r.guid, r]));
+
+  // Booked shifts, read at most once per check and only when a Push alert is
+  // involved. null = couldn't read it, so keep nagging as before.
+  let booked;
+  const bookedRows = async () => {
+    if (booked !== undefined) return booked;
+    try { booked = schedule ? await schedule() : null; } catch { booked = null; }
+    return booked;
+  };
 
   // Stop tracking anything that's no longer open.
   for (const n of db.prepare("SELECT guid FROM nag WHERE user_id = ?").all(user.id)) {
@@ -189,15 +199,19 @@ async function notifyAndNag(db, user, list, changes) {
     if (level === "normal") {
       await sendToUser(db, user.id, { title, body, url: appUrl(c.item.guid), tag: c.item.guid });
     } else if (level === "push") {
+      // Remember how many of your booked shifts already match this activity, so
+      // a later booking (in the app or on MyImpactPage) is noticed.
+      const rows = await bookedRows();
+      const base = rows ? bookedFor(rows, c.item) : null;
       db.prepare(
-        `INSERT INTO nag (user_id, guid, title, body, count) VALUES (?, ?, ?, ?, 0)
+        `INSERT INTO nag (user_id, guid, title, body, count, booked_base) VALUES (?, ?, ?, ?, 0, ?)
          ON CONFLICT(user_id, guid) DO UPDATE SET title = excluded.title, body = excluded.body`,
-      ).run(user.id, c.item.guid, title, body);
+      ).run(user.id, c.item.guid, title, body, base);
     }
   }
 
   // Re-alert every open Push shift (including ones that just appeared).
-  const active = db.prepare("SELECT guid, title, body, count FROM nag WHERE user_id = ? ORDER BY created_at LIMIT 10").all(user.id);
+  const active = db.prepare("SELECT guid, title, body, count, booked_base FROM nag WHERE user_id = ? ORDER BY created_at LIMIT 10").all(user.id);
   for (const n of active) {
     const item = byGuid.get(n.guid);
     if (!item || levelForItem(db, user, item) !== "push") {
@@ -205,11 +219,49 @@ async function notifyAndNag(db, user, list, changes) {
       db.prepare("DELETE FROM nag WHERE user_id = ? AND guid = ?").run(user.id, n.guid);
       continue;
     }
+    // Booked it (here or on MyImpactPage)? Stop, and quietly swap the last
+    // alert for a "You're booked" one.
+    if (n.count > 0) {
+      const rows = await bookedRows();
+      if (rows) {
+        const now = bookedFor(rows, item);
+        if (n.booked_base == null) {
+          db.prepare("UPDATE nag SET booked_base = ? WHERE user_id = ? AND guid = ?").run(now, user.id, n.guid);
+        } else if (now > n.booked_base) {
+          await markBooked(db, user.id, n.guid, item.name);
+          continue;
+        }
+      }
+    }
     if (n.count >= PUSH_NAG_MAX) continue; // hit the cap; leave the row until it's gone
-    const more = n.count > 0 ? " — still open, tap to grab it." : "";
-    await sendToUser(db, user.id, { title: n.title, body: n.body + more, url: detailsUrl(n.guid), tag: n.guid, renotify: true });
+    const more = n.count > 0 ? ", still open. Tap to grab it." : "";
+    await sendToUser(db, user.id, { title: n.title, body: n.body + more, url: appUrl(n.guid), tag: n.guid, renotify: true });
     db.prepare("UPDATE nag SET count = count + 1, last_pushed_at = datetime('now') WHERE user_id = ? AND guid = ?").run(user.id, n.guid);
   }
+}
+
+// How many of your booked shifts belong to this activity (matched by name, and
+// by org when both have one).
+const norm = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
+export function bookedFor(rows, item) {
+  const name = norm(item?.name);
+  if (!name) return 0;
+  return rows.filter((r) => norm(r.activity) === name && (!r.org || !item.org || norm(r.org) === norm(item.org))).length;
+}
+
+// Ends a Push alert because you booked it: drop it from the nag list and
+// replace the notification on the phone with a quiet one.
+export async function markBooked(db, userId, guid, name) {
+  const had = db.prepare("DELETE FROM nag WHERE user_id = ? AND guid = ?").run(userId, guid).changes;
+  if (!had) return false;
+  await sendToUser(db, userId, {
+    title: "You're booked",
+    body: name ? `${name} is on your schedule.` : "It's on your schedule.",
+    url: appUrl(guid),
+    tag: guid,
+    quiet: true,
+  });
+  return true;
 }
 
 export async function runCheck(db, { gapMs = 3000 } = {}) {
@@ -225,7 +277,7 @@ export async function runCheck(db, { gapMs = 3000 } = {}) {
       summary.users++;
       try {
         const list = await listForUser(user);
-        const changes = await applyList(db, user, list);
+        const changes = await applyList(db, user, list, { schedule: () => withSession(user, readSchedule) });
         summary.alerts += changes.length;
       } catch (err) {
         if (err instanceof BIError && err.code === "BAD_CREDENTIALS") {

@@ -78,3 +78,18 @@ test("a shift's alert level comes from the day it's on, not today", () => {
   assert.equal(levelForItem(db, u, { startDate: "11/17/2026", endDate: "11/18/2026" }), "normal"); // Tue+Wed -> loudest
   assert.equal(levelForItem(db, u, { startDate: "11/14/2026", endDate: "11/20/2026" }), "push");   // a whole week
 });
+
+test("a push alert stops once you book it, and taps open the app", async () => {
+  const db = openDb(":memory:");
+  const u = seedUser(db);
+  setAllDays(db, u.id, "push");
+  const sched = [];
+  const schedule = async () => sched;
+  await applyList(db, u, [item("a")], { schedule });
+  await applyList(db, u, [item("a"), item("b")], { schedule });   // b is new -> nag 1
+  await applyList(db, u, [item("a"), item("b")], { schedule });   // still open -> nag 2
+  assert.equal(nagCount(db, u.id, "b"), 2);
+  sched.push({ activity: item("b").name, org: item("b").org });    // booked on MyImpactPage
+  await applyList(db, u, [item("a"), item("b")], { schedule });
+  assert.equal(nagCount(db, u.id, "b"), null, "nag ends once booked");
+});
