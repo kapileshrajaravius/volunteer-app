@@ -70,11 +70,11 @@ function toast(msg) {
 
 // ---------- themes ----------
 const ACCENTS = {
-  everyday: ["#F5F5F7", "#B9C2FF", "#9EF0CF", "#FFB59A"],
+  everyday: ["var(--ink)"],
   ink: ["#F07A2E", "#60A5FA", "#4ADE80", "#A78BFA"],
   departures: ["#FFC23D", "#7CC7FF", "#5BE49B", "#FF7A59"],
 };
-const BG = { everyday: "#0A0A0C", ink: "#111214", departures: "#07090F" };
+const BG = { everyday: matchMedia("(prefers-color-scheme: light)").matches ? "#FAF8F5" : "#0B0C12", ink: "#111214", departures: "#07090F" };
 // Each look has its own app icon (A light, B ink, C departures).
 const ICONS = { everyday: "ink", ink: "ink", departures: "departures" };
 const LABELS = {
@@ -99,6 +99,8 @@ function applyTheme(rerender = true) {
     document.head.append(h("link", { id: "dep-fonts", rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Space+Mono:wght@400;700&display=swap" }));
   }
   root.style.setProperty("--accent", accent());
+  if (t === "everyday") root.style.setProperty("--on-accent", accent().startsWith("var(") ? "var(--bg)" : "#FFFFFF");
+  else root.style.removeProperty("--on-accent");
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", BG[t]);
   $("touch-icon").setAttribute("href", `icon-${ICONS[t]}-180.png?v=2`);

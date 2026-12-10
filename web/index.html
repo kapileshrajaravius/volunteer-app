@@ -10,15 +10,15 @@
   <link rel="icon" type="image/png" id="fav-icon" href="icon-ink-192.png?v=2">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=5">
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
 
   <!-- ===== Signed out ===== -->
   <section id="gate" class="gate hidden">
     <div class="gate-card">
-      <div class="brand"><svg class="hg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3H18M6 21H18M7.5 3C7.5 7 10.5 9.5 12 12 10.5 14.5 7.5 17 7.5 21M16.5 3C16.5 7 13.5 9.5 12 12 13.5 14.5 16.5 17 16.5 21"/></svg><span>VolunTrack</span></div>
+      <div class="brand"><svg class="hg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3H18M6 21H18M7.5 3C7.5 7 10.5 9.5 12 12 10.5 14.5 7.5 17 7.5 21M16.5 3C16.5 7 13.5 9.5 12 12 13.5 14.5 16.5 17 16.5 21"/></svg><span>VolunTrack</span><span class="by-sl"><svg viewBox="0 0 40 44" aria-hidden="true"><rect width="40" height="20" rx="10" fill="#FF5A1F"/><rect y="24" width="40" height="20" rx="10" fill="currentColor"/><rect y="10" width="20" height="24" fill="#FF5A1F"/><rect x="20" y="24" width="20" height="10" fill="currentColor"/><circle cx="30" cy="10" r="4" fill="var(--bg)"/></svg>by StarLaunch</span></div>
       <h1>Get the shift before it's gone.</h1>
       <p class="lede">Sign in with your MyImpactPage login. VolunTrack checks it every few minutes and alerts your phone when a new shift opens. Your booked shifts and hours are here too.</p>
       <form id="connect-form" autocomplete="off">
@@ -29,13 +29,14 @@
       </form>
       <p class="fine">Your password is encrypted and only used to read your own account. <a href="privacy.html">How this works</a></p>
     </div>
+    <p class="fine center">Right now VolunTrack is only tuned for Frisco Public Library volunteers. Other groups on MyImpactPage might not look or work the same.</p>
     <p class="fine center">Not made by Better Impact or any volunteer group.</p>
   </section>
 
   <!-- ===== App ===== -->
   <div id="app" class="app hidden">
     <header class="topbar">
-      <div class="brand"><svg class="hg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3H18M6 21H18M7.5 3C7.5 7 10.5 9.5 12 12 10.5 14.5 7.5 17 7.5 21M16.5 3C16.5 7 13.5 9.5 12 12 13.5 14.5 16.5 17 16.5 21"/></svg><span class="brand-word">VolunTrack</span></div>
+      <div class="brand"><svg class="hg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3H18M6 21H18M7.5 3C7.5 7 10.5 9.5 12 12 10.5 14.5 7.5 17 7.5 21M16.5 3C16.5 7 13.5 9.5 12 12 13.5 14.5 16.5 17 16.5 21"/></svg><span class="brand-word">VolunTrack</span><span class="by-sl"><svg viewBox="0 0 40 44" aria-hidden="true"><rect width="40" height="20" rx="10" fill="#FF5A1F"/><rect y="24" width="40" height="20" rx="10" fill="currentColor"/><rect y="10" width="20" height="24" fill="#FF5A1F"/><rect x="20" y="24" width="20" height="10" fill="currentColor"/><circle cx="30" cy="10" r="4" fill="var(--bg)"/></svg>by StarLaunch</span></div>
       <button id="avatar" class="avatar" aria-label="Account">?</button>
     </header>
 
@@ -117,11 +118,11 @@
           <div class="row-between">
             <span class="strong">Theme</span>
             <div class="seg" id="theme-seg" role="group" aria-label="Theme">
-              <button data-theme-pick="everyday">Night</button>
+              <button data-theme-pick="everyday">Mono</button>
               <button data-theme-pick="departures">Departures</button>
             </div>
           </div>
-          <div class="row-between mt">
+          <div class="row-between mt color-row">
             <span class="strong">Color</span>
             <div class="swatches" id="swatches"></div>
           </div>

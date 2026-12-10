@@ -753,3 +753,120 @@ a { color: var(--accent); }
 }
 .trow { min-width: 0; width: 100%; }
 @media (min-width: 1000px) { .tlist { grid-template-columns: 1fr 1fr; column-gap: 32px; } }
+
+/* =====================================================================
+   StarLaunch look (Dec 2026). Matches starlaunch.org: Bricolage Grotesque
+   titles, Inter text, paper by day / deep space by night, hairline cards,
+   mono (ink) buttons by default. Follows the phone's light/dark mode.
+   Departures stays as it was.
+   ===================================================================== */
+:root, [data-theme="everyday"] {
+  --bg: #0B0C12; --surface: #151722; --surface-2: #1D2030;
+  --ink: #F4F2EE; --ink-2: #CFCDD8; --muted: #9C9AAA;
+  --line: #262938; --line-2: #1D2030;
+  --on-accent: #0B0C12;
+  --brand: #FF6B33; --star: #F5C451;
+  --tab-bg: rgba(11, 12, 18, 0.92);
+  --display: "Bricolage Grotesque", Inter, system-ui, sans-serif;
+  --body: Inter, system-ui, sans-serif;
+  --radius: 22px;
+  --hero-bg: #151722; --hero-ink: #F4F2EE; --hero-muted: #9C9AAA; --hero-btn: #262938;
+  --c-new: #F4F2EE; --c-wait: #F5C451;
+  --dots: rgba(255,255,255,.22);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root, [data-theme="everyday"] {
+    --bg: #FAF8F5; --surface: #FFFFFF; --surface-2: #F1EEE8;
+    --ink: #15141A; --ink-2: #3A3842; --muted: #5E5B66;
+    --line: #E4E0D8; --line-2: #EFECE6;
+    --on-accent: #15141A;
+    --brand: #FF5A1F; --star: #F2B632;
+    --tab-bg: rgba(250, 248, 245, 0.92);
+    --hero-bg: #FFFFFF; --hero-ink: #15141A; --hero-muted: #5E5B66; --hero-btn: #F1EEE8;
+    --c-new: #15141A; --c-wait: #9A6700;
+    --dots: rgba(255,255,255,.28);
+    color-scheme: light;
+  }
+  :root:not([data-theme="departures"]) .err { color: #B42318; }
+  :root:not([data-theme="departures"]) .ok, :root:not([data-theme="departures"]) .st.ok { color: #15803D !important; }
+  :root:not([data-theme="departures"]) .needs, :root:not([data-theme="departures"]) .needs-bar, :root:not([data-theme="departures"]) .needs-note { background: rgba(242,182,50,0.16); color: #8A5A00; }
+}
+
+/* type */
+:root:not([data-theme="departures"]) .title,
+:root:not([data-theme="departures"]) .gate h1,
+:root:not([data-theme="departures"]) .sec b,
+:root:not([data-theme="departures"]) .next h3,
+:root:not([data-theme="departures"]) .booked .tm,
+:root:not([data-theme="departures"]) .cov-name,
+:root:not([data-theme="departures"]) .wrapped .big { font-family: var(--display); font-weight: 700; }
+:root:not([data-theme="departures"]) .title { letter-spacing: -0.035em; }
+
+/* brand: hourglass in green + "by StarLaunch" */
+:root:not([data-theme="departures"]) .brand { font-family: var(--display); font-weight: 700; font-size: 18px; letter-spacing: -0.02em; }
+:root:not([data-theme="departures"]) .hg { stroke: var(--accent); }
+.by-sl { display: inline-flex; align-items: center; gap: 5px; margin-left: 4px; font: 600 11.5px/1 var(--body); letter-spacing: 0; color: var(--muted); }
+.by-sl svg { width: 10px; height: 11px; color: var(--ink); }
+.gate-card .by-sl svg circle { fill: var(--surface); }
+[data-theme="departures"] .by-sl { display: none; }
+
+/* surfaces: hairline cards, no heavy blocks */
+:root:not([data-theme="departures"]) .card,
+:root:not([data-theme="departures"]) .booked,
+:root:not([data-theme="departures"]) .gate-card,
+:root:not([data-theme="departures"]) .next,
+:root:not([data-theme="departures"]) .months,
+:root:not([data-theme="departures"]) .search { border: 1px solid var(--line); }
+:root:not([data-theme="departures"]) .booked { border-radius: 22px; }
+
+/* buttons and controls: green for the one main action */
+:root:not([data-theme="departures"]) .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
+:root:not([data-theme="departures"]) .btn { border-radius: 14px; }
+:root:not([data-theme="departures"]) .chip-btn.on,
+:root:not([data-theme="departures"]) .wd.on b,
+:root:not([data-theme="departures"]) .seg button.on,
+:root:not([data-theme="departures"]) .seg button.on.push { background: var(--accent); color: var(--on-accent); }
+:root:not([data-theme="departures"]) .next .pill { background: var(--accent); color: var(--on-accent); }
+:root:not([data-theme="departures"]) .wd i { background: var(--accent); }
+:root:not([data-theme="departures"]) .wd small,
+:root:not([data-theme="departures"]) .seg button { color: var(--muted); }
+:root:not([data-theme="departures"]) .tab.active { color: var(--accent); }
+:root:not([data-theme="departures"]) .tabbar { background: linear-gradient(180deg, transparent, var(--bg) 32%); }
+:root:not([data-theme="departures"]) .mbar i { background: var(--line); }
+:root:not([data-theme="departures"]) .mcol.now .mbar i { background: var(--accent); }
+.plus { border-color: var(--line); }
+.plus.on { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.ndot { background: var(--accent); }
+:root:not([data-theme="departures"]) .field input:focus { outline-color: var(--accent); }
+:root:not([data-theme="departures"]) a { color: inherit; }
+
+/* covers: flat StarLaunch blocks with the dot pattern from the site */
+.c-indigo, .c-teal, .c-coral, .c-violet { background-image: radial-gradient(var(--dots) 1.6px, transparent 1.7px); background-size: 18px 18px; }
+.c-indigo { background-color: #6D5BD0; }
+.c-teal   { background-color: #1E9A55; }
+.c-coral  { background-color: #E8501A; }
+.c-violet { background-color: #2F6FEB; }
+
+/* hours card: launch orange, ink text */
+.wrapped { background: var(--brand) radial-gradient(rgba(255,255,255,.3) 1.6px, transparent 1.7px) 0 0 / 18px 18px; color: #15141A; }
+.wbar { background: rgba(21,20,26,0.16); }
+.wbar i { background: #15141A; }
+.wbtn { background: #15141A; color: #FAF8F5; }
+
+/* motion */
+:root:not([data-theme="departures"]) .booked, :root:not([data-theme="departures"]) .cov, :root:not([data-theme="departures"]) .btn { transition: transform .15s ease-out; }
+:root:not([data-theme="departures"]) .cov:hover { transform: translateY(-3px); }
+:root:not([data-theme="departures"]) .btn:active, :root:not([data-theme="departures"]) .cov:active { transform: scale(.97); }
+.view:not(.hidden) { animation: sl-in .35s cubic-bezier(.2,.8,.2,1); }
+@keyframes sl-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .view:not(.hidden) { animation: none; } }
+
+.swatches { flex-wrap: wrap; }
+
+/* Mono: ink buttons, paper tints, one orange dot for anything new */
+.color-row:has(.swatches > button:only-child) { display: none; }
+:root:not([data-theme="departures"]) .ndot,
+:root:not([data-theme="departures"]) .wd i,
+:root:not([data-theme="departures"]) .live { background: var(--brand); }
+:root:not([data-theme="departures"]) .cov .badge { background: var(--brand); color: #15141A; }
