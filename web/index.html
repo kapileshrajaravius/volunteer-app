@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=6">
+  <link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
 
@@ -21,6 +21,9 @@
       <div class="brand"><svg class="hg" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3H18M6 21H18M7.5 3C7.5 7 10.5 9.5 12 12 10.5 14.5 7.5 17 7.5 21M16.5 3C16.5 7 13.5 9.5 12 12 13.5 14.5 16.5 17 16.5 21"/></svg><span>VolunTrack</span><span class="by-sl"><svg viewBox="0 0 40 44" aria-hidden="true"><rect width="40" height="20" rx="10" fill="#FF5A1F"/><rect y="24" width="40" height="20" rx="10" fill="currentColor"/><rect y="10" width="20" height="24" fill="#FF5A1F"/><rect x="20" y="24" width="20" height="10" fill="currentColor"/><circle cx="30" cy="10" r="4" fill="var(--bg)"/></svg>by StarLaunch</span></div>
       <h1>Get the shift before it's gone.</h1>
       <p class="lede">Sign in with your MyImpactPage login. VolunTrack checks it every few minutes and alerts your phone when a new shift opens. Your booked shifts and hours are here too.</p>
+      <a id="sl-continue" class="btn block sl-btn" href="https://starlaunch.org/portal/?go=voluntrack"><svg viewBox="0 0 40 44" aria-hidden="true"><rect width="40" height="20" rx="10" fill="#FF5A1F"/><rect y="24" width="40" height="20" rx="10" fill="currentColor"/><rect y="10" width="20" height="24" fill="#FF5A1F"/><rect x="20" y="24" width="20" height="10" fill="currentColor"/></svg>Continue with StarLaunch</a>
+      <p id="sl-note" class="sl-note hidden"></p>
+      <p class="or"><span>or sign in with MyImpactPage</span></p>
       <form id="connect-form" autocomplete="off">
         <label class="field"><span>MyImpactPage username</span><input id="u" type="text" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
         <label class="field"><span>Password</span><input id="p" type="password" required></label>

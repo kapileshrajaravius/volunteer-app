@@ -6,6 +6,7 @@ import { BIError, changeAssignment, detailsUrl, readHours, readList, readOpportu
 import { encryptSecret, hashToken, newSessionToken } from "./crypto.js";
 import { applyList, forgetSession, markBooked, populateMeta, rememberSession, withSession } from "./checker.js";
 import { publicKey, sendToUser } from "./push.js";
+import { mountStarLaunch } from "./starlaunch.js";
 
 const MESSAGES = {
   BAD_CREDENTIALS: "MyImpactPage didn't accept that username and password.",
@@ -31,7 +32,7 @@ function tooMany(ip) {
   return list.length > CONNECT_LIMIT;
 }
 
-export function createApi(db) {
+export function createApi(db, opts = {}) {
   // Booked in the app: end that shift's Push alert right away.
   const stopNag = async (userId, guid) => {
     try {
@@ -77,6 +78,13 @@ export function createApi(db) {
 
   app.get("/health", (_req, res) => res.json({ ok: true }));
 
+  const newSession = (userId) => {
+    const t = newSessionToken();
+    db.prepare("INSERT INTO sessions (token_hash, user_id) VALUES (?, ?)").run(hashToken(t), userId);
+    return t;
+  };
+  const sl = mountStarLaunch(app, db, { auth, fail, newSession, ...(opts.verifyIdToken ? { verify: opts.verifyIdToken } : {}) });
+
   // Sign in with a MyImpactPage login. The login is tested first and only
   // saved if it works, so a typo never gets stored.
   app.post("/api/connect", async (req, res) => {
@@ -114,9 +122,9 @@ export function createApi(db) {
     rememberSession(user.id, jar);
     await applyList(db, user.id, list, { notify: false });
 
-    const token = newSessionToken();
-    db.prepare("INSERT INTO sessions (token_hash, user_id) VALUES (?, ?)").run(hashToken(token), user.id);
-    res.json({ ok: true, token, username, count: list.length });
+    const slEmail = typeof req.body?.linkToken === "string" ? sl.linkAfterConnect(user.id, req.body.linkToken) : null;
+    const token = newSession(user.id);
+    res.json({ ok: true, token, username, count: list.length, slEmail });
   });
 
   app.get("/api/me", auth, (req, res) => {
@@ -127,6 +135,7 @@ export function createApi(db) {
       disconnected: Boolean(req.user.disconnected_at),
       lastCheckedAt: req.user.last_checked_at ? req.user.last_checked_at + "Z" : null,
       devices: subs,
+      slEmail: sl.emailFor(req.user.id),
     });
   });
 

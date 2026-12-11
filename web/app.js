@@ -13,6 +13,7 @@ const $ = (id) => document.getElementById(id);
 // draws its own tab bar, and takes messages for the Live Activity, calendar and icon.
 const NATIVE = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.voluntrack);
 const toNative = (msg) => { try { window.webkit.messageHandlers.voluntrack.postMessage(msg); } catch {} };
+const PORTAL = "https://starlaunch.org/portal/";
 let INITIAL_VIEW = null;
 try {
   const v = new URLSearchParams(location.search).get("view");
@@ -207,11 +208,13 @@ $("connect-form").addEventListener("submit", async (e) => {
   try {
     const { status, body } = await api("/api/connect", {
       method: "POST",
-      body: JSON.stringify({ username: $("u").value.trim(), password: $("p").value, tz: localTz() }),
+      body: JSON.stringify({ username: $("u").value.trim(), password: $("p").value, tz: localTz(), linkToken: slPending?.linkToken || undefined }),
     });
     if (status === 200 && body.token) {
       setToken(body.token);
       $("p").value = "";
+      if (body.slEmail) toast("Linked to your StarLaunch account.");
+      setSlPending(null);
       enterApp();
     } else {
       err.textContent = (body.error || "Couldn't sign in.") + (body.detail ? ` (${body.detail})` : "");
@@ -242,7 +245,11 @@ $("avatar").addEventListener("click", async () => {
     h("p", { class: "org", text: m.disconnected ? "Your MyImpactPage login stopped working. Sign in again to restart alerts." : "Connected to MyImpactPage." }),
     h("div", { class: "card facts" },
       h("div", { class: "fact" }, h("span", { text: "Last checked" }), h("span", { text: m.lastCheckedAt ? timeAgo(m.lastCheckedAt) : "not yet" })),
-      h("div", { class: "fact" }, h("span", { text: "Phones with alerts" }), h("span", { text: String(m.devices ?? 0) }))),
+      h("div", { class: "fact" }, h("span", { text: "Phones with alerts" }), h("span", { text: String(m.devices ?? 0) })),
+      h("div", { class: "fact" }, h("span", { text: "StarLaunch account" }), h("span", { text: m.slEmail || "not linked" }))),
+    m.slEmail
+      ? h("a", { class: "btn block sl-btn", href: PORTAL, text: "Open StarLaunch" })
+      : h("a", { class: "btn block sl-btn", href: PORTAL + "?go=voluntrack&link=1", text: "Link my StarLaunch account" }),
     h("div", { class: "sheet-actions btn-row" },
       h("button", { class: "btn", text: "Sign out", onclick: async () => { await api("/api/logout", { method: "POST" }); logout(); } }),
       h("button", { class: "btn", text: "Delete my data", onclick: deleteAccount })),
@@ -1178,8 +1185,7 @@ window.vtResume = () => {
 // ---------- start ----------
 applyTheme(false);
 if (!NATIVE && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-if (token) enterApp();
-else $("gate").classList.remove("hidden");
+// startUp() runs at the very end of this file.
 
 // ---------- appearance: Auto (follows phone) / Light / Dark ----------
 function applyMode() {
@@ -1195,3 +1201,35 @@ document.querySelectorAll("[data-mode-pick]").forEach((b) =>
   b.addEventListener("click", () => { store.set("voluntrack.mode", b.dataset.modePick); applyMode(); }));
 matchMedia("(prefers-color-scheme: light)").addEventListener("change", applyMode);
 applyMode();
+
+// ---------- StarLaunch account (sign in once at starlaunch.org/portal) ----------
+let slPending = null; // { linkToken, email } while a StarLaunch user still needs to connect MyImpactPage
+function setSlPending(p) {
+  slPending = p;
+  const note = $("sl-note"), btn = $("sl-continue");
+  if (p) { note.textContent = `Signed in to StarLaunch as ${p.email || "you"}. Connect your MyImpactPage login once and you're set.`; note.classList.remove("hidden"); btn.classList.add("hidden"); }
+  else { note.classList.add("hidden"); btn.classList.remove("hidden"); }
+}
+async function startUp() {
+  let code = null;
+  try { code = new URLSearchParams(location.search).get("sl"); } catch {}
+  if (code) {
+    history.replaceState(null, "", location.pathname);
+    const { status, body } = await api("/api/sl/redeem", { method: "POST", body: JSON.stringify({ code }) });
+    if (status === 200 && body.linked && body.token) { setToken(body.token); return enterApp(); }
+    if (status === 200 && body.linkToken) {
+      if (token) {
+        const l = await api("/api/sl/link", { method: "POST", body: JSON.stringify({ linkToken: body.linkToken }) });
+        if (l.status === 200) toast("Linked to your StarLaunch account.");
+        return enterApp();
+      }
+      setSlPending({ linkToken: body.linkToken, email: body.email });
+      return $("gate").classList.remove("hidden");
+    }
+    toast("That StarLaunch sign-in expired. Try again.");
+  }
+  if (token) enterApp();
+  else $("gate").classList.remove("hidden");
+}
+
+startUp();
