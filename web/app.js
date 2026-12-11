@@ -83,8 +83,7 @@ const LABELS = {
   departures: { open: "Board", shifts: "Passes", hours: "Hours", alerts: "Alerts", shiftsTitle: "My passes" },
 };
 const theme = () => {
-  const t = store.get("voluntrack.theme", "everyday");
-  return t === "departures" ? t : "everyday";
+  return "everyday"; // Departures removed (Dec 2026)
 };
 const dep = () => theme() === "departures";
 const accent = () => {
@@ -1181,3 +1180,18 @@ applyTheme(false);
 if (!NATIVE && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 if (token) enterApp();
 else $("gate").classList.remove("hidden");
+
+// ---------- appearance: Auto (follows phone) / Light / Dark ----------
+function applyMode() {
+  const m = store.get("voluntrack.mode", "auto");
+  const root = document.documentElement;
+  if (m === "auto") root.removeAttribute("data-mode"); else root.setAttribute("data-mode", m);
+  const light = m === "light" || (m === "auto" && matchMedia("(prefers-color-scheme: light)").matches);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", light ? "#FAF8F5" : "#0B0C12");
+  document.querySelectorAll("[data-mode-pick]").forEach((b) => b.classList.toggle("on", b.dataset.modePick === m));
+}
+document.querySelectorAll("[data-mode-pick]").forEach((b) =>
+  b.addEventListener("click", () => { store.set("voluntrack.mode", b.dataset.modePick); applyMode(); }));
+matchMedia("(prefers-color-scheme: light)").addEventListener("change", applyMode);
+applyMode();

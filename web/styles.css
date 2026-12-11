@@ -870,3 +870,29 @@ a { color: var(--accent); }
 :root:not([data-theme="departures"]) .wd i,
 :root:not([data-theme="departures"]) .live { background: var(--brand); }
 :root:not([data-theme="departures"]) .cov .badge { background: var(--brand); color: #15141A; }
+
+/* Appearance override: data-mode="light" / "dark" beats the phone setting */
+:root[data-mode="dark"] {
+  --bg: #0B0C12; --surface: #151722; --surface-2: #1D2030;
+  --ink: #F4F2EE; --ink-2: #CFCDD8; --muted: #9C9AAA;
+  --line: #262938; --line-2: #1D2030; --on-accent: #0B0C12;
+  --brand: #FF6B33; --star: #F5C451; --tab-bg: rgba(11, 12, 18, 0.92);
+  --hero-bg: #151722; --hero-ink: #F4F2EE; --hero-muted: #9C9AAA; --hero-btn: #262938;
+  --c-new: #F4F2EE; --c-wait: #F5C451; --dots: rgba(255,255,255,.22);
+  color-scheme: dark;
+}
+:root[data-mode="light"] {
+  --bg: #FAF8F5; --surface: #FFFFFF; --surface-2: #F1EEE8;
+  --ink: #15141A; --ink-2: #3A3842; --muted: #5E5B66;
+  --line: #E4E0D8; --line-2: #EFECE6; --on-accent: #15141A;
+  --brand: #FF5A1F; --star: #F2B632; --tab-bg: rgba(250, 248, 245, 0.92);
+  --hero-bg: #FFFFFF; --hero-ink: #15141A; --hero-muted: #5E5B66; --hero-btn: #F1EEE8;
+  --c-new: #15141A; --c-wait: #9A6700; --dots: rgba(255,255,255,.28);
+  color-scheme: light;
+}
+:root[data-mode="light"] .err { color: #B42318; }
+:root[data-mode="light"] .ok, :root[data-mode="light"] .st.ok { color: #15803D !important; }
+:root[data-mode="light"] .needs, :root[data-mode="light"] .needs-bar, :root[data-mode="light"] .needs-note { background: rgba(242,182,50,0.16); color: #8A5A00; }
+:root[data-mode="dark"] .err { color: #FCA5A5; }
+:root[data-mode="dark"] .ok, :root[data-mode="dark"] .st.ok { color: #7EE2B8 !important; }
+:root[data-mode="dark"] .needs, :root[data-mode="dark"] .needs-bar, :root[data-mode="dark"] .needs-note { background: rgba(245,190,70,0.14); color: #F5C451; }
