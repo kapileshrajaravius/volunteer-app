@@ -82,7 +82,7 @@ export function setupStarLaunchTables(db) {
   `);
 }
 
-export function mountStarLaunch(app, db, { auth, fail, newSession, verify = verifyIdToken }) {
+export function mountStarLaunch(app, db, { auth, fail, newSession, summarize, verify = verifyIdToken }) {
   setupStarLaunchTables(db);
   const codes = makeStore(2 * 60 * 1000);
   const linkTokens = makeStore(30 * 60 * 1000);
@@ -141,6 +141,18 @@ export function mountStarLaunch(app, db, { auth, fail, newSession, verify = veri
     } catch {
       fail(res, 401, "UNAUTHORIZED");
     }
+  });
+
+  // Portal "Today" panel: next shifts, hours, new shifts. Only for linked accounts.
+  app.post("/api/sl/summary", async (req, res) => {
+    let who;
+    try { who = await verify(req.body?.idToken); } catch { return fail(res, 401, "UNAUTHORIZED"); }
+    const link = linkFor(who.uid);
+    if (!link || !summarize) return res.json({ ok: true, voluntrack: null });
+    const user = db.prepare("SELECT * FROM users WHERE id = ?").get(link.user_id);
+    if (!user) return res.json({ ok: true, voluntrack: null });
+    try { res.json({ ok: true, voluntrack: await summarize(user) }); }
+    catch { res.json({ ok: true, voluntrack: { username: user.username, error: true } }); }
   });
 
   // Used by /api/connect: link right after a MyImpactPage sign-in.

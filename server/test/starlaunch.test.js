@@ -111,3 +111,19 @@ test("existing VolunTrack session can link a StarLaunch account; bad tokens are 
     assert.equal((await api(base, "/api/sl/link", { linkToken: "nope" }, c.body.token)).status, 401);
   } finally { server.close(); }
 });
+
+test("summary is empty for an unlinked account and filled for a linked one", async () => {
+  const { server, base } = await makeServer();
+  try {
+    const t = idToken({ sub: "sl-3", email: "s@example.com" });
+    const s0 = await api(base, "/api/sl/summary", { idToken: t });
+    assert.equal(s0.body.voluntrack, null);
+    const h = await api(base, "/api/sl/handoff", { idToken: t });
+    const r = await api(base, "/api/sl/redeem", { code: h.body.code });
+    await api(base, "/api/connect", { username: "sum", password: "pw", linkToken: r.body.linkToken });
+    const s1 = await api(base, "/api/sl/summary", { idToken: t });
+    assert.equal(s1.body.voluntrack.username, "sum");
+    assert.equal(s1.body.voluntrack.openCount, 1);
+    assert.equal((await api(base, "/api/sl/summary", { idToken: "bad" })).status, 401);
+  } finally { server.close(); }
+});
