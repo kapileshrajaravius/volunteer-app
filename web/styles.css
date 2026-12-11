@@ -896,3 +896,20 @@ a { color: var(--accent); }
 :root[data-mode="dark"] .err { color: #FCA5A5; }
 :root[data-mode="dark"] .ok, :root[data-mode="dark"] .st.ok { color: #7EE2B8 !important; }
 :root[data-mode="dark"] .needs, :root[data-mode="dark"] .needs-bar, :root[data-mode="dark"] .needs-note { background: rgba(245,190,70,0.14); color: #F5C451; }
+
+/* "by StarLaunch" sits on its own line under the app name so it never wraps or gets cut off */
+:root:not([data-theme="departures"]) .brand { flex-wrap: wrap; row-gap: 3px; }
+.by-sl { white-space: nowrap; flex-basis: 100%; margin-left: 28px; }
+
+/* Alerts on computers: day settings on the left, phone + look + recent alerts on the right */
+@media (min-width: 1000px) {
+  #alerts { display: grid; grid-template-columns: minmax(360px, 520px) minmax(320px, 1fr); column-gap: 32px; align-items: start; grid-auto-flow: row dense; }
+  #alerts > * { max-width: none !important; }
+  #alerts > .head { grid-column: 1 / -1; }
+  #alerts > #alert-bars { grid-column: 1; }
+  #alerts > #alert-days { grid-column: 1; grid-row: 2 / span 4; }
+  #alerts > #alert-days-note { grid-column: 1; grid-row: 6; }
+  #alerts > .legend { grid-column: 1; grid-row: 7; }
+  #alerts > :not(.head):not(#alert-bars):not(#alert-days):not(#alert-days-note):not(.legend) { grid-column: 2; }
+  #alerts > #push-section > .section-label:first-child { margin-top: 0; }
+}
