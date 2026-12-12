@@ -62,7 +62,7 @@ const verify = (t) => verifyIdToken(t, { keys });
 
 function makeServer() {
   const db = openDb(":memory:");
-  const app = createApi(db, { verifyIdToken: verify });
+  const app = createApi(db, { verifyIdToken: verify, slAppKey: "test-app-key" });
   return new Promise((r) => { const s = app.listen(0, () => r({ db, server: s, base: `http://127.0.0.1:${s.address().port}` })); });
 }
 const api = (base, path, body, token) => realFetch(base + path, {
@@ -125,5 +125,22 @@ test("summary is empty for an unlinked account and filled for a linked one", asy
     assert.equal(s1.body.voluntrack.username, "sum");
     assert.equal(s1.body.voluntrack.openCount, 1);
     assert.equal((await api(base, "/api/sl/summary", { idToken: "bad" })).status, 401);
+  } finally { server.close(); }
+});
+
+test("shifts for other StarLaunch apps need the app key and a linked account", async () => {
+  const { server, base } = await makeServer();
+  try {
+    const post = (body, key) => realFetch(base + "/api/sl/shifts", { method: "POST", headers: { "Content-Type": "application/json", ...(key ? { "x-sl-app-key": key } : {}) }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() }));
+    assert.equal((await post({ email: "s@example.com" })).status, 401);
+    assert.equal((await post({ email: "s@example.com" }, "wrong-key-xxx")).status, 401);
+    const none = await post({ email: "nobody@example.com" }, "test-app-key");
+    assert.deepEqual([none.status, none.body.linked], [200, false]);
+    const t = idToken({ sub: "sl-sh", email: "Shift@Example.com" });
+    const h = await api(base, "/api/sl/handoff", { idToken: t });
+    const r = await api(base, "/api/sl/redeem", { code: h.body.code });
+    await api(base, "/api/connect", { username: "sh", password: "pw", linkToken: r.body.linkToken });
+    const got = await post({ email: "shift@example.com" }, "test-app-key");
+    assert.equal(got.status, 200); assert.equal(got.body.linked, true); assert.ok(Array.isArray(got.body.shifts));
   } finally { server.close(); }
 });

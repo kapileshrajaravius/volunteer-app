@@ -12,7 +12,7 @@
 // Firebase ID tokens are checked against Google's public certs, so no
 // service-account key is needed on this server.
 
-import { createPublicKey, createVerify, randomBytes } from "node:crypto";
+import { createPublicKey, createVerify, randomBytes, timingSafeEqual } from "node:crypto";
 
 const PROJECT_ID = process.env.FIREBASE_PROJECT_ID || "volunteer-app-myimpact";
 const CERT_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
@@ -82,7 +82,7 @@ export function setupStarLaunchTables(db) {
   `);
 }
 
-export function mountStarLaunch(app, db, { auth, fail, newSession, summarize, verify = verifyIdToken }) {
+export function mountStarLaunch(app, db, { auth, fail, newSession, summarize, verify = verifyIdToken, shiftsFor, appKey }) {
   setupStarLaunchTables(db);
   const codes = makeStore(2 * 60 * 1000);
   const linkTokens = makeStore(30 * 60 * 1000);
@@ -153,6 +153,19 @@ export function mountStarLaunch(app, db, { auth, fail, newSession, summarize, ve
     if (!user) return res.json({ ok: true, voluntrack: null });
     try { res.json({ ok: true, voluntrack: await summarize(user) }); }
     catch { res.json({ ok: true, voluntrack: { username: user.username, error: true } }); }
+  });
+
+  // Server-to-server for other StarLaunch apps (Sidekick). Needs the shared app key; looks people up by their StarLaunch email.
+  app.post("/api/sl/shifts", async (req, res) => {
+    const given = Buffer.from(String(req.get("x-sl-app-key") || ""));
+    const want = Buffer.from(String(appKey || ""));
+    if (!appKey || given.length !== want.length || !timingSafeEqual(given, want)) return fail(res, 401, "UNAUTHORIZED");
+    const email = String(req.body?.email || "").trim().toLowerCase();
+    const link = email && db.prepare("SELECT * FROM sl_links WHERE lower(email) = ?").get(email);
+    const user = link && db.prepare("SELECT * FROM users WHERE id = ?").get(link.user_id);
+    if (!user || !shiftsFor) return res.json({ ok: true, linked: false, shifts: [] });
+    try { res.json({ ok: true, linked: true, shifts: await shiftsFor(user) }); }
+    catch { res.json({ ok: true, linked: true, shifts: [], error: true }); }
   });
 
   // Used by /api/connect: link right after a MyImpactPage sign-in.

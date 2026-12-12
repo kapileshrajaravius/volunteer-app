@@ -83,17 +83,22 @@ export function createApi(db, opts = {}) {
     db.prepare("INSERT INTO sessions (token_hash, user_id) VALUES (?, ?)").run(hashToken(t), userId);
     return t;
   };
+  // Real dated shifts first, then flexible ones, so a few "Flexible Schedule" rows never hide the next shift.
+  const bookedList = (items, max = 10) => [...items.filter((i) => i.date && !/flexible/i.test(i.date)), ...items.filter((i) => !i.date || /flexible/i.test(i.date))]
+    .slice(0, max).map(({ org, activity, date, start, end, pending }) => ({ org, activity, date, start, end, pending: Boolean(pending) }));
+  // For other StarLaunch apps (Sidekick): just the dated shifts.
+  const shiftsFor = async (user) => bookedList(await withSession(user, readSchedule)).filter((i) => i.date && !/flexible/i.test(i.date));
   // What the StarLaunch portal's "Today" panel shows for a linked user.
   const summarize = async (user) => {
     const out = { username: user.username, disconnected: Boolean(user.disconnected_at) };
     out.openCount = db.prepare("SELECT COUNT(*) AS n FROM seen WHERE user_id = ?").get(user.id).n;
     out.newToday = db.prepare("SELECT COUNT(*) AS n FROM seen WHERE user_id = ? AND first_seen_at >= datetime('now', '-1 day')").get(user.id).n;
     const [sched, hours] = await Promise.allSettled([withSession(user, readSchedule), withSession(user, readHours)]);
-    if (sched.status === "fulfilled") out.booked = sched.value.slice(0, 5).map(({ org, activity, date, start, end, pending }) => ({ org, activity, date, start, end, pending: Boolean(pending) }));
+    if (sched.status === "fulfilled") out.booked = bookedList(sched.value);
     if (hours.status === "fulfilled") out.hours = hours.value.map(({ hours, dateVolunteered, status }) => ({ hours, dateVolunteered, status }));
     return out;
   };
-  const sl = mountStarLaunch(app, db, { auth, fail, newSession, summarize, ...(opts.verifyIdToken ? { verify: opts.verifyIdToken } : {}) });
+  const sl = mountStarLaunch(app, db, { auth, fail, newSession, summarize, shiftsFor, appKey: opts.slAppKey ?? process.env.SL_APP_KEY, ...(opts.verifyIdToken ? { verify: opts.verifyIdToken } : {}) });
 
   // Sign in with a MyImpactPage login. The login is tested first and only
   // saved if it works, so a typo never gets stored.
